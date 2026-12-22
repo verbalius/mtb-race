@@ -1,0 +1,15 @@
+{
+  "name": "loam-xco",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "esbuild src/main.js --bundle --sourcemap=inline --format=iife --outfile=src/game.js --servedir=src --serve=5178",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}

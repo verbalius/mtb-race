@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loam: XCO racing</title>
+<meta name="description" content="Low-poly cross-country mountain bike racing in the browser.">
+<style>
+:root{--cream:#fff8ea;--ink:#1d2c2b;--red:#dc4a38;--gold:#efb648;--blue:#4fb6d8;font-family:"Avenir Next","Century Gothic","Segoe UI",sans-serif;color:var(--cream)}
+*{box-sizing:border-box;margin:0}body{overflow:hidden;background:#a9bcae;height:100vh;user-select:none;-webkit-user-select:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#93a95a;font-size:22px;z-index:9}
+.panel{display:none;position:fixed;z-index:5}
+#hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;text-shadow:0 1px 5px rgba(20,34,34,.55);font-weight:500}
+[data-mode=race] #hud,[data-mode=pause] #hud{opacity:1}
+#tl{position:absolute;left:32px;top:24px}#tl .p{font-size:76px;font-weight:600;line-height:.95;letter-spacing:-.04em}#field{font-size:26px;opacity:.8;letter-spacing:0}
+#tl .r{font-size:18px;margin-top:6px;font-variant-numeric:tabular-nums}#tl .r span+span{margin-left:14px}#gap,#weather{font-size:14px;opacity:.9;margin-top:3px}
+#tr{position:absolute;right:24px;top:18px}
+#bl{position:absolute;left:32px;bottom:28px;width:270px}.m{margin-top:12px}.m label{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}
+.t{height:9px;background:rgba(20,34,34,.42);overflow:hidden;border-radius:5px}.t i{display:block;height:100%;transform-origin:left;background:var(--cream)}#fuel{position:relative;height:14px}#fuel i{position:absolute;inset:0}#energy{background:var(--gold)!important;opacity:.5}#water{background:var(--blue)!important}.t.low #stamina,.t.low #water{background:var(--red)!important}
+#sup{display:flex;gap:26px;align-items:end;font-size:14px;height:34px}#sup div{display:flex;gap:6px;align-items:end}#sup em{font-style:normal;opacity:.75}
+.bottle{width:13px;height:28px;border-radius:4px 4px 3px 3px;background:rgba(20,34,34,.42);display:flex;align-items:end;overflow:hidden;border:1.5px solid var(--cream)}.bottle i{width:100%;background:var(--blue)}#heart{display:flex;align-items:center;gap:7px;font-size:14px;margin-top:12px}#heart b{font-size:26px;font-weight:600;line-height:1;min-width:46px;font-variant-numeric:tabular-nums}#hicon{width:22px;fill:var(--cream);animation:beat 1s infinite}@keyframes beat{0%,60%,100%{transform:scale(1)}20%{transform:scale(1.22)}}#heart .t{flex:1;height:5px;margin-left:6px;opacity:0}#redline{background:var(--red)!important;transform:scaleX(0)}#heart.high #hicon{fill:var(--gold)}#heart.red #hicon,#heart.bonk #hicon{fill:var(--red)}#heart.red .t,#heart.bonk .t{opacity:1}#heart.bonk b{background:var(--red);padding:2px 6px;border-radius:3px}
+.snack{width:22px;height:11px;background:var(--gold);border-left:6px solid var(--red);border-radius:2px;margin-bottom:3px}
+#br{position:absolute;right:32px;bottom:26px;text-align:right}#br .s{font-size:64px;font-weight:600;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#br .s small{font-size:17px;letter-spacing:0;font-weight:500;margin-left:6px}
+#br .g{font-size:20px;margin-top:4px}#cogs{display:flex;gap:4px;justify-content:flex-end;align-items:end;margin:8px 0 6px}#cogs i{width:7px;background:rgba(255,248,234,.45);border-radius:2px}#cogs i.on{background:var(--red)}
+#cogs i:nth-child(1){height:34px}#cogs i:nth-child(2){height:31px}#cogs i:nth-child(3){height:28px}#cogs i:nth-child(4){height:25px}#cogs i:nth-child(5){height:23px}#cogs i:nth-child(6){height:21px}#cogs i:nth-child(7){height:19px}#cogs i:nth-child(8){height:17px}#cogs i:nth-child(9){height:15px}#cogs i:nth-child(10){height:13px}#cogs i:nth-child(11){height:11px}#cogs i:nth-child(12){height:9px}
+#gauge{width:190px;margin:10px 0 8px auto;transition:opacity .2s}#gauge .track{position:relative;height:11px;border-radius:6px;background:linear-gradient(90deg,#d63a28 0,#f0922e 20%,#6fae4a 37%,#5da544 63%,#f0922e 80%,#d63a28);box-shadow:0 0 0 2px rgba(20,34,34,.45)}#needle{position:absolute;top:-5px;left:50%;width:5px;height:21px;margin-left:-2.5px;border-radius:3px;background:var(--cream);box-shadow:0 0 0 2px var(--ink)}.gl{display:flex;justify-content:space-between;font-size:13px;margin-top:6px}
+#cadence{font-size:15px;height:20px}#cadence.warn{color:var(--ink);background:var(--gold);text-shadow:none;display:inline-block;padding:0 8px;border-radius:3px}
+#profile{position:absolute;left:50%;bottom:26px;transform:translateX(-50%)}
+#callout{position:absolute;top:26px;left:50%;transform:translateX(-50%);display:flex;gap:14px;font-size:21px;padding:8px 18px;border-radius:4px;background:var(--cream);color:var(--ink);text-shadow:none;opacity:0;transition:opacity .2s;white-space:nowrap}#callout.on{opacity:1}#noted{font-variant-numeric:tabular-nums;min-width:52px;text-align:right}#callout.alert{background:var(--red);color:var(--cream)}#callout.zone{background:#2f7788;color:var(--cream)}
+#msg{position:absolute;top:21%;left:0;right:0;text-align:center;font-size:25px;opacity:0;transition:opacity .25s}#msg.on{opacity:1}#msg.big{font-size:64px;font-weight:600;letter-spacing:-.03em;top:16%}
+#balance{position:absolute;left:-38px;top:-10px;width:76px;height:7px;border-radius:4px;background:rgba(20,34,34,.5);overflow:hidden;transition:opacity .2s}#balance i{display:block;height:100%;background:var(--cream);transform-origin:left}#balance.low i{background:var(--red)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+[data-mode=menu] #menu{display:flex}#menu{inset:0 auto 0 0;width:min(470px,100%);background:rgba(29,44,43,.9);padding:28px 40px;flex-direction:column;justify-content:safe center;gap:16px;overflow:auto}
+[hidden]{display:none!important}.o #card{flex-wrap:nowrap;gap:16px;margin-top:12px;align-items:center}#cmap{width:92px;height:92px;flex:none}#cmap path{fill:none;stroke:var(--cream);stroke-width:7;stroke-linejoin:round}#cmap circle{fill:var(--red)}#card b{font-size:15px;font-weight:600}#menu #card p{font-size:14px;line-height:1.4;margin:3px 0 5px;min-height:4.2em;opacity:.9}#card small{font-size:13px;opacity:.8;font-variant-numeric:tabular-nums}
+.pair{display:flex;gap:26px;flex-wrap:wrap}.pair .o button{padding:6px 10px}
+h1{font-size:72px;font-weight:600;letter-spacing:-.055em;line-height:.85}h2{font-size:52px;font-weight:600;letter-spacing:-.04em;line-height:1}#menu p{font-size:17px;line-height:1.45;opacity:.9;max-width:36ch}
+.o span{display:block;font-size:15px;opacity:.75;margin-bottom:6px}.o div{display:flex;flex-wrap:wrap;gap:6px}.o button{padding:6px 12px;border-radius:4px;background:rgba(255,248,234,.1);font-size:15px}.o button:hover{background:rgba(255,248,234,.2)}.o button[aria-pressed=true]{background:var(--cream);color:var(--ink)}
+[data-mode=menu] #garage{display:flex}#garage{right:24px;bottom:24px;width:360px;max-height:calc(100vh - 48px);overflow:auto;flex-direction:column;gap:11px;padding:18px 24px;border-radius:6px;background:rgba(29,44,43,.9)}h3{font-size:24px;font-weight:600;letter-spacing:-.02em;display:flex;justify-content:space-between;align-items:baseline}#kg{font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}
+#bikenote,#suspnote{font-size:14px;line-height:1.35;opacity:.85;margin-top:7px}#bikenote{min-height:2.7em}#suspnote{min-height:4.05em}.o .barl{display:flex;justify-content:space-between;opacity:1}.barl b{font-weight:600;font-variant-numeric:tabular-nums}.bar{display:block;width:100%;accent-color:var(--red);height:20px;margin:8px 0 0}#garage .ends{margin-top:-10px}.o .ends{justify-content:space-between}.ends small{font-size:13px;opacity:.75}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;align-items:center}dd{height:7px;border-radius:4px;background:rgba(255,248,234,.14);overflow:hidden}dd i{display:block;height:100%;background:var(--gold);transform-origin:left;transition:transform .2s}
+@media(max-width:860px){[data-mode=menu]{overflow:auto!important}#menu,#garage{position:relative!important;width:100%!important;right:auto;bottom:auto;max-height:none;border-radius:0}#hud{display:none}[data-mode=race] #hud{display:block}}
+.go{background:var(--red);padding:13px 30px;font-size:21px;font-weight:600;border-radius:4px;align-self:flex-start}.go:hover{background:#e95f4c}.alt{padding:13px 18px;font-size:17px}.alt:hover{text-decoration:underline}
+.keys{display:grid;grid-template-columns:auto 1fr auto 1fr auto 1fr;gap:6px 8px;font-size:13px;align-items:center}kbd{font:inherit;font-weight:600;background:rgba(255,248,234,.14);border-radius:3px;padding:2px 6px;text-align:center}
+#pause,#done{inset:0;place-items:center;background:rgba(29,44,43,.45)}[data-mode=pause] #pause,[data-mode=done] #done{display:grid}.card{background:rgba(29,44,43,.95);padding:36px 42px;border-radius:6px;display:flex;flex-direction:column;gap:18px;min-width:400px}.row{display:flex;gap:6px}
+table{border-collapse:collapse;font-size:17px;font-variant-numeric:tabular-nums}td{padding:4px 12px 4px 0}td:last-child{text-align:right;padding-right:8px}td i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px}tr.me{background:rgba(220,74,56,.55);font-weight:600}td:first-child{padding-left:8px;width:36px}#stats{font-size:14px;opacity:.85;max-width:44ch;line-height:1.5}
+@media(max-width:1000px){#profile{display:none}}@media(max-height:760px){h1{font-size:52px}#menu{gap:11px;padding:18px 40px}}
+</style>
+</head>
+<body data-mode="menu">
+<canvas id="view"></canvas>
+<div id="loading">building the course</div>
+<div id="hud">
+  <div id="tl"><div class="p"><span id="pos">1</span><span id="field">/8</span></div><div class="r"><span id="lapno"></span><span id="clock"></span></div><div id="gap"></div><div id="weather"></div></div>
+  <div id="tr"><canvas id="map"></canvas></div>
+  <div id="bl"><div id="sup"><div>D <span id="bottles" style="display:flex;gap:4px"></span></div><div>C <span id="snacks" style="display:flex;gap:4px"></span></div></div>
+    <div id="heart"><svg id="hicon" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21 2.6 11.6A6 6 0 0 1 12 4.2a6 6 0 0 1 9.4 7.4Z"/></svg><b id="bpm">96</b> bpm<div class="t"><i id="redline"></i></div></div>
+    <div class="m"><label>stamina / energy</label><div class="t" id="fuel"><i id="energy"></i><i id="stamina"></i></div></div><div class="m"><label>water</label><div class="t"><i id="water"></i></div></div></div>
+  <canvas id="profile"></canvas>
+  <div id="br"><div id="cadence"></div><div id="cogs"></div><div id="gauge" role="img" aria-label="gear choice"><div class="track"><i id="needle"></i></div><div class="gl"><span>too easy</span><span>too hard</span></div></div><div class="g">gear <span id="gear">5</span></div><div class="s"><span id="speed">0</span><small>km/h</small></div></div>
+  <div id="callout"><span id="note"></span><span id="noted"></span></div><div id="msg" role="status"></div><div id="balance"><i></i></div>
+</div>
+<section id="menu" class="panel">
+  <h1>loam</h1>
+  <div class="o"><span>course</span><div data-opt="course" id="courses"></div>
+    <div id="card"><svg id="cmap" aria-hidden="true"></svg><section><b id="cplace"></b><p id="cnote"></p><small id="cstats"></small></section></div></div>
+  <div class="o"><span>weather</span><div data-opt="weather"><button value="sun">sun</button><button value="dusk">golden hour</button><button value="overcast">overcast</button><button value="fog">fog</button><button value="rain">rain</button><button value="storm">storm</button><button value="changeable">changeable</button><button value="random">random</button></div></div>
+  <div class="pair">
+  <div class="o"><span>laps</span><div data-opt="laps"><button value="1">1</button><button value="2">2</button><button value="3">3</button><button value="5">5</button></div></div>
+  <div class="o"><span>gears</span><div data-opt="gears"><button value="manual">manual (A / Z)</button><button value="auto">automatic</button></div></div>
+  <div class="o"><span>rivals</span><div data-opt="level"><button value="easy">easy</button><button value="normal">normal</button><button value="hard">hard</button></div></div>
+  </div>
+  <button id="go" class="go">start race</button>
+  <div class="keys"><kbd>↑</kbd><span>pedal</span><kbd>← →</kbd><span>steer</span><kbd>A</kbd><span>harder gear</span><kbd>Z</kbd><span>easier gear</span><kbd>shift</kbd><span>sprint</span><kbd>↓</kbd><span>brake</span><kbd>D</kbd><span>drink</span><kbd>C</kbd><span>eat</span><kbd>R</kbd><span>back to trail</span><kbd>V</kbd><span>camera</span><kbd>P</kbd><span>pause</span><kbd>M</kbd><span>mute</span></div>
+</section>
+<section id="garage" class="panel"><h3>your bike <span id="kg"></span></h3>
+  <div class="o"><div data-opt="bike"><button value="hardtail">hardtail</button><button value="full">full suspension</button><button value="trail">trail bike</button></div><p id="bikenote"></p></div>
+  <div class="o" id="suspbox"><span>rear suspension</span><div data-opt="susp"><button value="flex">flex pivot</button><button value="horst">Horst link</button><button value="vpp">VPP</button></div><p id="suspnote"></p></div>
+  <div class="o"><span class="barl">front tyre <b id="barFv"></b></span><div data-opt="front"><button value="slick">slick</button><button value="semi">semi-slick</button><button value="knobby">knobby</button></div><input class="bar" id="barF" type="range" min="17" max="35" step="1" aria-label="front tyre pressure"></div>
+  <div class="o"><span class="barl">rear tyre <b id="barRv"></b></span><div data-opt="rear"><button value="slick">slick</button><button value="semi">semi-slick</button><button value="knobby">knobby</button></div><input class="bar" id="barR" type="range" min="17" max="35" step="1" aria-label="rear tyre pressure"></div>
+  <div class="o"><div class="ends"><small>soft: more grip</small><small>hard: faster, fewer flats</small></div></div>
+  <dl><dt>pedalling</dt><dd><i id="s-pedal"></i></dd><dt>rolling speed</dt><dd><i id="s-speed"></i></dd><dt>climbing</dt><dd><i id="s-climb"></i></dd><dt>dry grip</dt><dd><i id="s-dry"></i></dd><dt>wet grip</dt><dd><i id="s-wet"></i></dd><dt>rough ground</dt><dd><i id="s-rough"></i></dd><dt>puncture protection</dt><dd><i id="s-puncture"></i></dd></dl>
+</section>
+<section id="pause" class="panel"><div class="card"><h2>paused</h2><div class="row"><button id="resume" class="go">resume</button><button id="restart" class="alt">restart</button><button id="quit" class="alt">quit to menu</button></div></div></section>
+<section id="done" class="panel"><div class="card"><div><h2 id="rtitle"></h2><p id="rtime" style="margin-top:8px;font-size:19px"></p></div><table><tbody id="rows"></tbody></table><p id="stats"></p><div class="row"><button id="again" class="go">race again</button><button id="tomenu" class="alt">menu</button></div></div></section>
+<script src="game.js"></script>
+</body>
+</html>
