@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { Swarm } from './swarm.js';
 import { clamp, lerp } from './track.js';
 import { PAL } from './world.js';
-import { FRAME } from './physics.js';
 
 // What the tyres throw up: clods and gravel that fly, bounce and lie where they stop; dust that hangs and drifts; spray; and the marks left behind.
 /** three tread prints side by side: knobby, semi-slick, and a smooth band for slicks and skids */
@@ -46,7 +45,7 @@ export class Ground {
     for (const end of [0, 1]) { // 0 rear, 1 front
       const press = r.ends ? r.ends[end ? 0 : 1].n : 1; if (press < .15) continue; const slip = end ? push * 1.3 + (r.levF ?? +r.braking) * .7 : side + spin + (r.levR ?? +r.braking) * .9, corner = Math.abs(r.w || 0) * v * .09, hit = Math.max(0, press - 1.35);
       const rate = (v * .55 + (v > 6 ? (v - 6) * 1.5 : 0) + slip * 24 + corner * v * 1.6 + hit * v * 9 + (r.sprinting && !end ? 10 : 0)) * rich * dt; if (Math.random() > rate) continue;
-      const at = end ? FRAME.a : -FRAME.b, x = r.x + sx * at, z = r.z + sz * at, g = this.at(T, r.s, r.d, wet); if (Math.random() > g.loose) { if (g.wood) continue; }
+      const at = end ? r.frame.a : -r.frame.b, x = r.x + sx * at, z = r.z + sz * at, g = this.at(T, r.s, r.d, wet); if (Math.random() > g.loose) { if (g.wood) continue; }
       const back = end ? .12 : .3, throwUp = clamp(v * .22, .5, 2.4) + spin * .35 + hit, out = (end ? 1 : .5) * rnd(.6 + v * .07), n = 1 + (Math.random() < slip * .5 ? 2 : 0) + (hit > .3 ? 2 : 0);
       const y = r.y + .05 + Math.tan(r.pitch || 0) * at;
       for (let i = 0; i < n; i++) this.clod(x + rnd(.06), y, z + rnd(.06), -sx * (v * back * Math.random() + spin * .9) + sz * (out - (r.vl || 0) * .6 + rnd(.5)) + sx * v * .3, throwUp * (.5 + Math.random() * .8), -sz * (v * back * Math.random() + spin * .9) - sx * (out - (r.vl || 0) * .6 + rnd(.5)) + sz * v * .3, c1, .3 + Math.random() ** 2 * 1.05, 1.6 + Math.random() * 1.6);
@@ -58,7 +57,7 @@ export class Ground {
   mark(T, r, wet) {
     const trod = r.trod || (r.trod = [null, null]), on = r.state === 'ride' && !r.air, sx = Math.sin(r.yaw), sz = Math.cos(r.yaw), { position, uv, color } = this.trail.attributes;
     for (const end of [0, 1]) {
-      const at = end ? FRAME.a : -FRAME.b, x = r.x + sx * at, z = r.z + sz * at, load = r.ends ? r.ends[end ? 0 : 1] : { c: 1, n: 1 }, p = T.project(x, z, r.s, 5);
+      const at = end ? r.frame.a : -r.frame.b, x = r.x + sx * at, z = r.z + sz * at, load = r.ends ? r.ends[end ? 0 : 1] : { c: 1, n: 1 }, p = T.project(x, z, r.s, 5);
       if (!on || load.c <= 0 || Math.abs(p.d) > T.width(p.s) || T.samp(T.bridgeM, p.s) > .3 || T.deck(p.s) > .1 || Math.max(T.overRocks(x, z, r.yaw, p.s, .05), T.overRoots(x, z, r.yaw, p.s, .05)) > T.surf(p.s, p.d)) { trod[end] = null; continue; }
       const slip = clamp(end ? (r.slipF || 0) + (r.sliding === 'front' ? .4 : 0) : Math.abs(r.vl || 0) * .8 + (r.wheelspin || 0) * .6 + (r.v > 3 ? .45 * (r.levR ?? +r.braking) : 0), 0, 1), kind = r.setup?.[end ? 'front' : 'rear'], dry = 1 - wet;
       let t = trod[end], dx = t ? x - t.x : sx, dz = t ? z - t.z : sz; const L = Math.hypot(dx, dz); if (t && L < .03) continue; if (t && L > 2) t = null; dx /= L || 1; dz /= L || 1;

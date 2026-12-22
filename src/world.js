@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BANNER } from './courses.js';
 import { clamp, lerp, noise, makeRng, smooth, RUT } from './track.js';
 
 const C = (h) => new THREE.Color(h);
@@ -99,26 +100,30 @@ export class World {
     const row = (r) => {
       const s = r === rows ? 0 : r * step, W = T.width(s);
       const groove = Math.min(1, T.samp(T.rutM, s) * 4), [g1, g2] = T.rutLines(s), fit = groove && [-W, ...[-RUT.lip, -RUT.floor, 0, RUT.floor, RUT.lip].map((q) => g2 + q), (g1 + g2) / 2, ...[-RUT.lip, -RUT.floor, 0, RUT.floor, RUT.lip].map((q) => g1 + q), W]; // the mesh lines up with the walls of the ruts
-      return { s, W, groove, v: all.map(([k, v], c) => { const d = k === 'w' ? lerp(v * W, fit ? fit[c - 4] : 0, groove) : Math.sign(v) * (W + Math.abs(v)), p = T.at(s, d), edge = Math.abs(v) === 4 && k === 's'; let y = k === 'w' ? T.surf(s, d) : T.heightAt(s, d, p.x, p.z); return { p: [p.x, edge ? y - .25 : y, p.z], d }; }) };
+      const sl = T.inFeature('slab', s), e0 = T.rim(s), cut = sl && [...Array.from({ length: 9 }, (_, i) => lerp(-W, e0, i / 8)), e0 + .12, e0 + .24, e0 + .36, W], rim = cut && (sl.safe > 0 ? cut : cut.map((q) => -q).reverse()); // and with the side of a boulder
+      return { s, W, groove, v: all.map(([k, v], c) => { const d = k === 'w' && rim ? rim[c - 4] : k === 'w' ? lerp(v * W, fit ? fit[c - 4] : 0, groove) : Math.sign(v) * (W + Math.abs(v)), p = T.at(s, d), edge = Math.abs(v) === 4 && k === 's'; let y = k === 'w' ? T.surf(s, d) : T.heightAt(s, d, p.x, p.z); return { p: [p.x, edge ? y - .25 : y, p.z], d }; }) };
     };
     const col = new THREE.Color(), chunk = 90; let prev = row(0);
     for (let r = 0; r < rows;) {
       const ground = new Soup(), deck = new Soup();
       for (let e = Math.min(rows, r + chunk); r < e; r++) {
-        const high = T.deck(prev.s) > .2, next = row(r + 1), s = prev.s, W = prev.W, rock = T.samp(T.rockM, s), mud = T.samp(T.mudM, s), bob = T.inFeature('berms', s)?.bob, drop = T.inFeature('drop', s), jump = T.inFeature('jump', s) || T.inFeature('double', s), zone = T.zoneAt(s);
+        const high = T.deck(prev.s) > .2, next = row(r + 1), s = prev.s, skip = T.gone(s), W = prev.W, rock = T.samp(T.rockM, s), mud = T.samp(T.mudM, s), bob = T.inFeature('berms', s)?.bob, drop = T.inFeature('drop', s), jump = T.inFeature('jump', s) || T.inFeature('double', s), zone = T.zoneAt(s);
         for (let c = 0; c < all.length - 1; c++) {
           const a = prev.v[c], b = prev.v[c + 1], u = next.v[c], v = next.v[c + 1], d = (a.d + b.d) / 2, ad = Math.abs(d), tone = noise(s / 5 + 20, d * 1.3), x = (a.p[0] + v.p[0]) / 2, z = (a.p[2] + v.p[2]) / 2;
+          if (skip) break;
           if (high && ad >= W) continue; // open sides: the bridge stands on posts
           const soup = high ? deck : ground;
           for (let k = 0; k < 2; k++) {
             if (ad < W) {
-              const wood = high || T.samp(T.bridgeM, s) > .4, steps = T.inFeature('steps', s), slab = drop && drop.h > 1.6;
+              const wood = high || T.samp(T.bridgeM, s) > .4, ledge = T.inFeature('steps', s), steps = ledge && !ledge.loam, slab = drop && drop.h > 1.6;
               if (wood || (drop && !slab)) col.copy(Math.floor(s / .5) % 2 ? PAL.wood : PAL.wood2);
               else if (slab || steps) col.copy(PAL.stone).lerp(PAL.stone2, .5 + tone * .5);
               else { col.copy(PAL.dirt).lerp(PAL.dirt2, .35 + tone * .45 + (jump ? .25 : 0)).lerp(PAL.mud, mud * .75).lerp(PAL.stone, rock * (.55 + tone * .3)); if (zone) col.lerp(PAL.white, .12); if (prev.groove) { const near = Math.min(...T.rutLines(s).map((q) => Math.abs(d - q))), m = T.samp(T.rutM, s); if (near < RUT.floor) col.lerp(PAL.mud, .85 * m).multiplyScalar(1 - .3 * m); else if (near < RUT.lip) col.lerp(PAL.mud, .55 * m).multiplyScalar(1 - .1 * m); } const lump = T.chop.find((q) => s > q.s0 && s < q.s1); if (lump) col.lerp(PAL.dirt2, .5).multiplyScalar(.78 + .36 * T.chopAt(s, d) / lump.h); const lip = jump && s - jump.s0 - jump.up; if (jump && lip > -.55 && lip <= 0) col.lerp(PAL.white, .75); col.multiplyScalar(1 - .3 * Math.abs(T.samp(T.berm, s)) * clamp(-d * Math.sign(T.samp(T.berm, s)) / W, 0, 1)); }
               if (!wood && T.paved.some(([a, b]) => s >= a && s <= b)) col.set('#8b8e90').multiplyScalar(.95 + tone * .04);
               if (bob) { const u = Math.abs(d) / W, bk = T.samp(T.berm, s); if (bk && -d * Math.sign(bk) > W * .25 || u > .8) col.set(Math.floor(s / 3) % 2 ? '#e8edf0' : '#d3dde3'); } // concrete walls, like the sliding track
-              if (drop && s > drop.s1 - .55) col.copy(d * drop.safe > .5 ? PAL.grass[1] : PAL.red); // red lip: sheer, green lip: roll-down
+              const rock2 = T.inFeature('slab', s); if (rock2 && d * rock2.safe < T.rim(s) + .3 && s > rock2.s0 + 2 + 2.5 * noise(d * .9, 3)) { const lay = noise(s * .45 + d * .3, d * .5 + 8), side = d * rock2.safe > T.rim(s); col.copy(PAL.stone).lerp(PAL.stone2, clamp(.5 + lay * .9, 0, 1)).multiplyScalar((side ? .78 : 1) * (.93 + .1 * noise(s * 1.7 + k * 3, d * 2.1))); if (!side && noise(s * .5 + 20, d * .8) > .42) col.lerp(PAL.grass[1], .35); } // weathered in bands, with moss in the hollows
+              if (jump && jump.wide) { const q = s - jump.s0 - jump.up; if (q > -.6 && q <= 0) col.copy(PAL.red); else if (q > 0 && q < jump.top) col.copy(PAL.stone).lerp(PAL.stone2, clamp(.5 + noise(s * .9, d * 1.4) * .8, 0, 1)).multiplyScalar(1 - .5 * Math.sin(q / jump.top * Math.PI)); } // a red lip, then a dark rocky trench
+              if (drop && s > drop.s1 - .55) col.copy(d * drop.safe > (T.fast ? 1.2 : .5) ? PAL.grass[1] : PAL.red); // red lip: sheer, green lip: roll-down
               if (ad > W * .8 && !drop && !wood && !steps) col.lerp(PAL.grass[2], .3 * this.rng());
             } else { this.grass(x, z, col); if (ad < W + .5) col.lerp(PAL.dirt2, .25 + this.rng() * .35); else if (ad < W + 1.3 && this.rng() < .3) col.lerp(PAL.dirt, .3); }
             col.multiplyScalar(.96 + this.rng() * .07);
@@ -127,7 +132,7 @@ export class World {
         }
         prev = next;
       }
-      for (const [soup, mat] of [[ground, this.trailMat], [deck, this.deckMat]]) if (soup !== deck || T.flyovers.some((f) => [f.s0, f.s1].some((q) => { const k = T.wrap(q) / step; return k > r - chunk - 2 && k < r + 2; }))) { const m = soup.mesh(mat); m.receiveShadow = true; m.castShadow = true; this.scene.add(m); }
+      for (const [soup, mat] of [[ground, this.trailMat], [deck, this.deckMat]]) if (!soup.p.length) continue; else if (soup !== deck || T.flyovers.some((f) => [f.s0, f.s1].some((q) => { const k = T.wrap(q) / step; return k > r - chunk - 2 && k < r + 2; }))) { const m = soup.mesh(mat); m.receiveShadow = true; m.castShadow = true; this.scene.add(m); }
     }
   }
   /** Many copies of one shape. They become ordinary geometry with the colours in it, like the ground: copies that get their colour separately turned black on some computers. Only spectators, who move, stay as copies. */
@@ -196,6 +201,7 @@ export class World {
       const spike = (cx, cz, q, top, n, turn) => { for (let i = 0; i < n; i++) { const a = turn + i / n * 6.283, b = turn + (i + 1) / n * 6.283, w = (j) => 1 - .22 * Math.abs(noise((j % n) * 2.3, seed)), A = at(a, q * w(i), -.5), B = at(b, q * w(i + 1), -.5), ma = at(a, q * w(i) * .62, top * .3), mb = at(b, q * w(i + 1) * .62, top * .3), sh = (v) => [v[0] + cx, v[1], v[2] + cz], tip = [cx, top, cz], k = .12 + .3 * Math.abs(noise(i * 3.7, seed + 5)); S.tri(sh(A), sh(ma), sh(B), tone(k * .5)); S.tri(sh(B), sh(ma), sh(mb), tone(k * .6)); S.tri(sh(ma), tip, sh(mb), tone(i % 3 ? k : .85)); } };
       spike(0, 0, .64, 1, 5, seed); spike(.44, .08, .48, .52, 4, seed + 1); spike(-.22, -.4, .46, .5, 4, seed + 2); spike(-.26, .34, .42, .42, 4, seed + 4); return S.mesh(this.rockMat).geometry; };
     [3, 8].map(shard).forEach((geo, n) => this.inst(geo, this.rockMat, T.rocks.filter((o, i) => o.sharp && i % 2 === n).map((o) => ({ ...o, y: T.rockY(o) })), (o, m, c) => { m.rotation.set(0, o.rot, 0); m.scale.set(o.r, o.h, o.r); c.setScalar(1); }, { receive: true }));
+    stones.forEach((geo, n) => this.inst(geo, this.rockMat, T.bigs.filter((_, i) => i % 3 === n), (o, m, c) => { m.position.y += o.h * .25; m.rotation.set(0, o.rot, 0); m.scale.set(o.r, o.h, o.r); tint(c, o.rot % 1); }, { receive: true })); // standing in the trail or beside a boulder you ride over
     const deco = []; for (let i = 0; i < 420; i++) { const s = r() * T.L, rk = T.samp(T.rockM, s), d = (r() < .5 ? -1 : 1) * (T.width(s) + 1.7 + r() * (rk > .3 ? 5 : 22)), p = T.at(s, d), q = T.nearest(p.x, p.z); if (Math.abs(q.d) < T.width(q.s) + 1.5 || T.zoneAt(q.s) || (rk < .3 && r() < .5)) continue; const o = { x: p.x, z: p.z, y: T.ground(p.x, p.z, q.s), k: r() * (T.nearest(p.x, p.z).s < 60 ? .5 : 1), rot: r() * 6 }; deco.push(o); const size = .3 + o.k * o.k * 1.1; if (size > .5) T.addSolid(o.x, o.z, size + .2, 'boulder'); }
     stones.forEach((geo, n) => this.inst(geo, this.rockMat, deco.filter((_, i) => i % 3 === n), (o, m, c) => { m.rotation.set((o.rot % .4) - .2, o.rot, 0); const q = .3 + o.k * o.k * 1.1; m.scale.set(q, q * .8, q * 1.15); tint(c, o.k); }, { receive: true }));
   }
@@ -267,21 +273,34 @@ export class World {
     const T = this.t, r = this.rng, logs = []; for (const [a, b] of T.forest) for (let s = a; s < b; s += 7 + r() * 9) { const d = (r() < .5 ? -1 : 1) * (T.width(s) + 2.3 + r() * 4), q = T.at(s, d), n = T.nearest(q.x, q.z); if (Math.abs(n.d) < T.width(n.s) + 2) continue; logs.push({ x: q.x, z: q.z, y: T.ground(q.x, q.z, n.s) + .2, rot: q.th + (r() - .5), k: r() }); T.addSolid(q.x, q.z, .55, 'log'); }
     this.inst(mergeGeometries([paint(new THREE.CylinderGeometry(.24, .28, 3, 6).rotateX(Math.PI / 2), '#7a5540'), paint(new THREE.CylinderGeometry(.2, .2, 3.02, 6).rotateX(Math.PI / 2), '#d9b98a'), box(.1, .5, .1, .1, .3, .6, '#7a5540')]), this.propMat, logs, (o, m) => { m.rotation.y = o.rot; m.scale.setScalar(.8 + o.k * .5); });
   }
+  /** The start gate: four lanes that drop flat together when the race begins */
+  _gate(add, bars4) {
+    const T = this.t, W = T.width(0), frame = [], S = -1.05; if (bars4) for (const x of [-2.6, -1.3, 0, 1.3, 2.6]) frame.push(box(.09, 1.25, .09, x, .62, 0, '#f6f1e4')); for (const q of [-1, 1]) frame.push(box(.3, 3.4, .3, q * (W + .5), 1.7, 0, '#3c7f8c')); frame.push(box(W * 2 + 1.3, .7, .3, 0, 3.6, 0, '#3c7f8c'));
+    const f = add(frame, S, 0), m = new THREE.Mesh(new THREE.PlaneGeometry(3.6, .62), new THREE.MeshLambertMaterial({ map: label(bars4 ? '4-cross' : 'downhill', { bg: '#3c7f8c', fg: '#fff8ea' }), side: THREE.DoubleSide })); m.position.set(0, 3.6, -.17); m.rotation.y = Math.PI; f.add(m); if (!bars4) return;
+    const bars = []; for (const x of [-1.95, -.65, .65, 1.95]) { bars.push(box(1.12, .07, .05, x, .78, 0, '#dc4a38'), box(1.12, .07, .05, x, .1, 0, '#dc4a38')); for (let i = -3; i <= 3; i++) bars.push(box(.05, .7, .04, x + i * .17, .44, 0, '#f6f1e4')); }
+    this.gate = new THREE.Mesh(mergeGeometries(bars), this.propMat); this.gate.position.set(0, .03, .06); this.gate.castShadow = true; f.add(this.gate);
+  }
+  /** 0 = up, 1 = down; it falls in a fifth of a second */
+  openGate(k, dt) { if (!this.gate) return; const a = (this.gateAt = k ? Math.min(1, (this.gateAt || 0) + dt * 5) : 0); this.gate.rotation.x = a * a * (Math.PI / 2 + .13); }
   _venue() {
     const T = this.t, r = this.rng, add = (geos, s, d, ry = 0, y) => { const p = T.at(s, d), m = new THREE.Mesh(mergeGeometries(geos), this.propMat); m.position.set(p.x, y ?? T.ground(p.x, p.z, s), p.z); m.rotation.y = p.th + ry; m.castShadow = m.receiveShadow = true; this.scene.add(m); return m; };
     const sign = (tex, w, h, parent, x, y, z, ry = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.y = ry; parent.add(m); return m; };
-    // start / finish arch
-    const W = T.width(0) + .9, arch = add([box(.45, 4.4, .5, W, 2.2, 0, '#dc4a38'), box(.45, 4.4, .5, -W, 2.2, 0, '#dc4a38'), box(W * 2 + .45, .95, .5, 0, 4.5, 0, '#dc4a38')], 0, 0);
-    const at = label('start / finish', { w: 1024, h: 128, bg: '#dc4a38', fg: '#fff8ea', size: 88 }); sign(at, 7, .85, arch, 0, 4.5, -.27, Math.PI); sign(at, 7, .85, arch, 0, 4.5, .27);
+    // start / finish arch; a downhill course has a gate at the top and its arch at the bottom
+    const H = T.home; if (T.run) this._gate(add, T.course.kind === 'four');
+    const W = T.width(H) + .9, arch = add([box(.45, 4.4, .5, W, 2.2, 0, '#dc4a38'), box(.45, 4.4, .5, -W, 2.2, 0, '#dc4a38'), box(W * 2 + .45, .95, .5, 0, 4.5, 0, '#dc4a38')], H, 0);
+    const at = label(T.run ? 'finish' : 'start / finish', { w: 1024, h: 128, bg: '#dc4a38', fg: '#fff8ea', size: 88 }); sign(at, 7, .85, arch, 0, 4.5, -.27, Math.PI); sign(at, 7, .85, arch, 0, 4.5, .27);
     // the last-lap bell hangs from the arch, high enough to ride under
     const b = (g, c, y) => paint(g.translate(0, y, 0), c), side = W - .75; this.bell = new THREE.Group(); this.bell.position.set(side, 4.05, 0); this.bellAt = -99;
     const bm = new THREE.Mesh(mergeGeometries([b(new THREE.CylinderGeometry(.03, .03, .18, 5), '#3a4144', -.09), b(new THREE.CylinderGeometry(.09, .17, .14, 10), '#efb648', -.22), b(new THREE.CylinderGeometry(.17, .22, .22, 10), '#e3a634', -.4), b(new THREE.CylinderGeometry(.22, .31, .1, 10), '#f3c65c', -.56), b(new THREE.IcosahedronGeometry(.065, 0), '#3a4144', -.62)]), this.propMat); bm.castShadow = true; this.bell.add(bm); arch.add(this.bell);
-    const line = new Soup(); for (let i = 0; i < 12; i++) for (let k = 0; k < 2; k++) { const w = T.width(0) / 12; this.strip(line, k * .35, k * .35 + .35, () => -T.width(0) + w + i * 2 * w, w, .03, (i + k) % 2 ? PAL.white : C('#263230'), .35); } this.scene.add(line.mesh(this.propMat));
+    // crash mats round the trees that stand in the trail, bright enough to see from far up the hill
+    const mats = T.trunks.flatMap((o, i) => { const y = T.ground(o.x, o.z, o.s), hue = i % 2 ? '#efb648' : '#dc4a38'; return [[.34, 1.3, .6, hue], [.35, .22, .95, '#f6f1e4']].map(([q, h, up, c]) => paint(new THREE.CylinderGeometry(q, q, h, 8).translate(o.x, y + up, o.z), c)); });
+    if (mats.length) { const m = new THREE.Mesh(mergeGeometries(mats), this.propMat); m.castShadow = m.receiveShadow = true; this.scene.add(m); }
+    const line = new Soup(); for (let i = 0; i < 12; i++) for (let k = 0; k < 2; k++) { const w = T.width(H) / 12; this.strip(line, H + k * .35, H + k * .35 + .35, () => -T.width(H) + w + i * 2 * w, w, .03, (i + k) % 2 ? PAL.white : C('#263230'), .35); } this.scene.add(line.mesh(this.propMat));
     // tents, helpers and signs in the feed zones
     const people = (this.people = []), cloth = ['#dc4a38', '#efb648', '#f6f1e4', '#3c7f8c', '#2f6152', '#e08a3c', '#7a5c8e'];
     const near = (x, z) => { for (let i = -1; i < 2; i++) for (let k = -1; k < 2; k++) for (const o of T.treeB.get((Math.floor(x / 5) + i) + ',' + (Math.floor(z / 5) + k)) || []) if ((o.x - x) ** 2 + (o.z - z) ** 2 < ((o.rad || .45) + .4) ** 2) return true; return false; };
     const lk = T.course.lake, wet = (x, z) => lk && Math.hypot(x - lk.x, z - lk.z) < lk.r * 1.3;
-    const crowd = (s, d, face, helper, y) => { const p = T.at(s, d); if (!T.free(p.x, p.z, s, .8)) return; if (y === undefined && !helper && (people.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < .36) || near(p.x, p.z) || wet(p.x, p.z))) return; people.push({ x: p.x, z: p.z, y: y ?? T.ground(p.x, p.z, s), rot: p.th + (face > 0 ? -Math.PI / 2 : Math.PI / 2) + (r() - .5) * .5, k: r(), helper }); };
+    const crowd = (s, d, face, helper, y) => { if (T.over(s) != null) return; const p = T.at(s, d); if (!T.free(p.x, p.z, s, .8)) return; if (y === undefined && !helper && (people.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < .36) || near(p.x, p.z) || wet(p.x, p.z))) return; people.push({ x: p.x, z: p.z, y: y ?? T.ground(p.x, p.z, s), rot: p.th + (face > 0 ? -Math.PI / 2 : Math.PI / 2) + (r() - .5) * .5, k: r(), helper }); };
     for (const z of T.zones) {
       const mid = (z.s0 + z.s1) / 2;
       [-6, 1, 8].forEach((o, i) => add([[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(([x, q]) => box(.1, 2.3, .1, x, 1.15, q, '#f6f1e4')).concat([paint(new THREE.ConeGeometry(2.35, 1.1, 4).rotateY(Math.PI / 4).translate(0, 2.8, 0), ['#dc4a38', '#f6f1e4', '#3c7f8c'][i]), box(2.2, .06, .7, 0, .78, 0, '#c9a06a'), ...[-1, 1].flatMap((q) => [box(.06, .78, .6, q * 1, .39, 0, '#a98452')]), ...[0, 1, 2, 3].map((k) => box(k % 2 ? .06 : 3.36, .24, k % 2 ? 3.36 : .06, [0, 1.65, 0, -1.65][k], 2.24, [1.65, 0, -1.65, 0][k], ['#f6f1e4', '#dc4a38', '#f6f1e4'][i])), ...[-.8, -.55, -.3].map((q) => paint(new THREE.CylinderGeometry(.06, .06, .24, 6).translate(q, .93, 0), '#4fb6d8')), box(.5, .16, .34, .5, .89, 0, '#efb648'), box(.7, .44, .45, 1.1, .22, 1, '#3c7f8c'), box(.72, .08, .47, 1.1, .46, 1, '#f6f1e4')]), mid + o, z.side * (T.width(mid) + 5.2)));
@@ -295,10 +314,10 @@ export class World {
       add(g, o, D, sd > 0 ? 0 : Math.PI, y); for (let k = 0; k < 5; k++) { for (let i = 0; i < 9; i++) if (r() < .96) crowd(o - 6 + i * 1.5 + r() * .4, D - sd * k * 1.2, -sd, false, y + .45 + k * .5); } for (let q = -6; q <= 6; q += 3) { const e = T.at(o + q, D); T.addSolid(e.x, e.z, 1.7, 'grandstand'); }
     }
     for (const f of T.features) if (f.gates) for (let s = f.s0, i = 0; s < f.s1; s += 6, i++) { const q = i % 2 ? 1 : -1; add([box(.07, 1.7, .07, 0, .85, 0, '#f6f1e4'), box(.05, .6, .75, 0, 1.4, .38, q > 0 ? '#dc4a38' : '#3b78c4')], s, q * (T.width(s) + .55)); }
-    for (let i = 0; i < 240; i++) { const q = i % 2 ? 1 : -1, s = -24 + r() * 66; crowd(s, q * (T.width(s) + 1.9 + r() * 3.6), q); }
+    for (let i = 0; i < 240; i++) { const q = i % 2 ? 1 : -1, s = (T.run && i % 3 ? H - 20 : 0) - 24 + r() * (T.run ? 40 : 66); crowd(s, q * (T.width(s) + 1.9 + r() * 3.6), q); }
     for (const f of T.features) if (['rocks', 'jump', 'double', 'drop', 'roots'].includes(f.type) && !f.light) for (let i = 0; i < (f.type === 'roots' ? 10 : 24); i++) { const s = lerp(f.s0, f.s1 + 5, r()), q = T.samp(T.edgeM, s) > .05 ? -T.edge.side : r() < .5 ? 1 : -1; crowd(s, q * (T.width(s) + 2.5 + r() * 3), q); }
     // and little groups who walked out to a spot of their own
-    for (let s = 45; s < T.L - 30; s += 13 + r() * 17) { const e = T.samp(T.edgeM, s) > .05, q = e ? -T.edge.side : r() < .5 ? 1 : -1; for (let i = 0, n = 1 + Math.floor(r() * 5); i < n; i++) crowd(s + r() * 3.5, q * (T.width(s) + 2.3 + r() * 1.8), q); }
+    for (let s = 45; s < (T.run || T.L - 30); s += 13 + r() * 17) { const e = T.samp(T.edgeM, s) > .05, q = e ? -T.edge.side : r() < .5 ? 1 : -1; for (let i = 0, n = 1 + Math.floor(r() * 5); i < n; i++) crowd(s + r() * 3.5, q * (T.width(s) + 2.3 + r() * 1.8), q); }
     const shirt = mergeGeometries([paint(new THREE.CylinderGeometry(.24, .19, .6, 8).rotateY(Math.PI / 8).scale(1, 1, .66).translate(0, 1.08, 0), '#ffffff'), box(.3, .09, .3, 0, 1.12, 0, '#d4d4d4'), box(.5, .12, .19, 0, 1.31, 0, '#ffffff')]), rest = mergeGeometries([box(.145, .8, .19, -.115, .4, 0, '#56626d'), box(.145, .8, .19, .115, .4, 0, '#4a5560'), paint(new THREE.IcosahedronGeometry(.15, 1).scale(.92, 1.08, .98).translate(0, 1.6, 0), '#e8b08c'), box(.1, .1, .1, 0, 1.43, 0, '#dba27d'), box(.15, .09, .3, -.115, .045, .04, '#2b3134'), box(.15, .09, .3, .115, .045, .04, '#2b3134'), box(.4, .07, .25, 0, .8, 0, '#39464d'), box(.05, .03, .02, -.06, 1.62, .142, '#273338'), box(.05, .03, .02, .06, 1.62, .142, '#273338')]);
     const stand = (o, m) => { m.rotation.y = o.rot; m.scale.setScalar(o.helper ? 1 : .92 + o.k * .2); };
     const fans = people.filter((p) => !p.helper), helpers = people.filter((p) => p.helper), dress = (o, m, c) => { stand(o, m); c.set(o.helper ? '#efb648' : cloth[Math.floor(o.k * cloth.length)]); };
@@ -318,14 +337,14 @@ export class World {
     // course tape: stakes and ribbon on outsides of corners and through the arena
     const stakes = [], tape = [], boards = [], woods = (s) => T.features.some((f) => f.type === 'roots' && s > f.s0 - 4 && s < f.s1 + 6 && f.s1 - f.s0 > 8), X = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3(); let last = {};
     for (let s = 0; s < T.L; s += 3) for (const q of [-1, 1]) {
-      const k = T.samp(T.k, s), want = (s < 95 || s > T.L - 45 || Math.abs(k) > .045 && Math.sign(k) === -q || (T.samp(T.edgeM, s) > .4 && q === T.edge.side) || (woods(s) && q === (Math.floor(s / 40) % 2 ? 1 : -1))) && !(T.zoneAt(s) && T.zoneAt(s).side === q);
-      const p = T.at(s, q * (T.width(s) + (woods(s) ? 2.5 : 1.25))); if (!want || T.deck(s) > .15 || !T.free(p.x, p.z, s, .3)) { last[q] = null; continue; }
+      const k = T.samp(T.k, s), want = (s < Math.max(95, T.run + 10) || s > T.L - 45 || Math.abs(k) > .045 && Math.sign(k) === -q || (T.samp(T.edgeM, s) > .4 && q === T.edge.side) || (woods(s) && q === (Math.floor(s / 40) % 2 ? 1 : -1))) && !(T.zoneAt(s) && T.zoneAt(s).side === q);
+      const p = T.at(s, q * (T.width(s) + (woods(s) ? 2.5 : 1.25))); if (!want || T.over(s) != null || T.deck(s) > .15 || !T.free(p.x, p.z, s, .3)) { last[q] = null; continue; }
       const y = T.ground(p.x, p.z, s), c = new THREE.Vector3(p.x, y + .85, p.z); stakes.push({ x: p.x, z: p.z, y });
-      if (last[q] && (s < 60 || s > T.L - 45 || woods(s))) boards.push([last[q], c]); if (last[q]) for (let i = 0; i < 4; i++) { const A = last[q].clone().lerp(c, i / 4), B = last[q].clone().lerp(c, (i + 1) / 4); tape.push({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: (A.z + B.z) / 2, A, B, i }); } last[q] = c;
+      if (last[q] && (s < 60 || Math.abs(s - T.run) < 45 || s > T.L - 45 || woods(s))) boards.push([last[q], c]); if (last[q]) for (let i = 0; i < 4; i++) { const A = last[q].clone().lerp(c, i / 4), B = last[q].clone().lerp(c, (i + 1) / 4); tape.push({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: (A.z + B.z) / 2, A, B, i }); } last[q] = c;
     }
     this.inst(box(.06, .95, .06, 0, .47, 0, '#ffffff'), this.propMat, stakes, () => {}); this.inst(box(.02, .1, 1, 0, 0, 0, '#ffffff'), this.propMat, tape, (o, m, c) => { v.copy(o.B).sub(o.A); m.scale.z = v.length(); m.quaternion.setFromUnitVectors(X, v.normalize()); c.copy(o.i % 2 ? PAL.red : PAL.white); }, { cast: false });
     { // printed barrier banners hung below the tape, following the ground
-      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#2c5f9e'; g.fillRect(0, 0, 512, 128); g.fillStyle = '#f0c14a'; g.fillRect(0, 100, 512, 10); g.fillStyle = '#dc4a38'; g.fillRect(0, 110, 512, 18); g.fillStyle = '#fff8ea'; g.font = 'italic 800 78px "Avenir Next","Segoe UI",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('LOAM XCO', 256, 54, 470);
+      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#2c5f9e'; g.fillRect(0, 0, 512, 128); g.fillStyle = '#f0c14a'; g.fillRect(0, 100, 512, 10); g.fillStyle = '#dc4a38'; g.fillRect(0, 110, 512, 18); g.fillStyle = '#fff8ea'; g.font = 'italic 800 78px "Avenir Next","Segoe UI",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(BANNER[T.course.kind] || 'LOAM XCO', 256, 54, 470);
       const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const pos = [], uv = [];
       for (const [A, B] of boards) for (const [P, Q, u, w] of [[A, B, 0, 1], [B, A, 0, 1]]) { const lift = P === A ? 0 : .004; for (const [e, y, a, b] of [[P, -.79, u, 0], [Q, -.79, w, 0], [Q, -.1, w, 1], [P, -.79, u, 0], [Q, -.1, w, 1], [P, -.1, u, 1]]) { pos.push(e.x, e.y + y + lift, e.z); uv.push(a, b); } }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals(); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: t })); m.castShadow = m.receiveShadow = true; this.scene.add(m);
@@ -358,9 +377,10 @@ export class World {
   }
   _far() {
     const g = this.t.grid, low = g.H.reduce((a, b) => Math.min(a, b), 0), cx = g.x0 + g.nx * g.cell / 2, cz = g.z0 + g.nz * g.cell / 2, F = { h: [90, 150], r: [90, 90], c: '#ffffff', ...this.theme.far };
-    const hills = [], r = this.rng; for (let i = 0; i < 34; i++) { const a = (i / 34) * 6.283, d = 480 + r() * 160, h = F.h[0] + r() * F.h[1]; hills.push(paint(new THREE.ConeGeometry(F.r[0] + r() * F.r[1], h, 5).rotateY(r() * 6).translate(cx + Math.sin(a) * d, h / 2 - 30 + Math.min(0, low), cz + Math.cos(a) * d), F.c)); }
+    const RX = Math.max(480, g.nx * g.cell / 2 + 110), RZ = Math.max(480, g.nz * g.cell / 2 + 110), n = Math.round(34 * (RX + RZ) / 960); // long courses push the mountains out, or their far end would run into one
+    const hills = [], r = this.rng; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, d = r() * 160, h = F.h[0] + r() * F.h[1]; hills.push(paint(new THREE.ConeGeometry(F.r[0] + r() * F.r[1], h, 5).rotateY(r() * 6).translate(cx + Math.sin(a) * (RX + d), h / 2 - 30 + Math.min(0, low), cz + Math.cos(a) * (RZ + d)), F.c)); }
     this.hillMat = flat({ fog: false }); this.scene.add(new THREE.Mesh(mergeGeometries(hills), this.hillMat));
-    const p = new THREE.Mesh(paint(new THREE.CircleGeometry(900, 24).rotateX(-Math.PI / 2).translate(cx, Math.min(-6, low - 1), cz), '#' + PAL.grass[0].clone().multiplyScalar(.93).getHexString()), this.groundMat); this.scene.add(p);
+    const p = new THREE.Mesh(paint(new THREE.CircleGeometry(Math.max(RX, RZ) + 420, 24).rotateX(-Math.PI / 2).translate(cx, Math.min(-6, low - 1), cz), '#' + PAL.grass[0].clone().multiplyScalar(.93).getHexString()), this.groundMat); this.scene.add(p);
   }
   ring() { this.bellAt = this.fans.t.value; }
   update(time, race, wet) {

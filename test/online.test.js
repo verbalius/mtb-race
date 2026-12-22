@@ -30,3 +30,7 @@ test('riding hard into a friend brings us down, and riding beside them does not'
   const me = new Rider(T, { s: 58.9, d: 0 }); me.v = 11; for (let i = 0; i < 60 && me.state === 'ride'; i++) { me.step(DT, {}, DRY); far.step(DT); contact(me, far, DT); } assert.equal(me.state, 'crash'); assert.equal(far.state, 'crash');
   const a = new Rider(T, { s: 200, d: .8 }), b = new Remote(T, { name: 'Ann', color: '#4fb6d8', s: 200, d: -.8, human: true }); a.v = 6; for (let i = 0; i < 240; i++) { if (i % 6 === 0) { a.d; b.take({ ...wire(a, 1), d: a.d - 1.6 }, .05); } a.step(DT, autopilot(a, DRY, .7), DRY); b.step(DT); contact(a, b, DT); } assert.equal(a.state, 'ride');
 });
+
+test('a friend who was airlifted shows as down on every screen', () => {
+  const me = new Rider(T, { s: 20 }); me.crash('landed flat and hard'); me.evac = true; const q = wire(me, 2); assert.equal(q.evac, true); assert.equal(q.state, 'crash'); assert.equal(wire(new Rider(T, { s: 20 }), 1).evac, false);
+});

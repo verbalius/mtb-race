@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Swarm } from './swarm.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth } from './track.js';
+import { BANNER } from './courses.js';
 import { Figure } from './bike.js';
 import { paint, label } from './world.js';
 
@@ -11,20 +12,23 @@ const box = (w, h, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, h, d).transl
 const merge = (parts) => mergeGeometries(parts.map((g) => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; }));
 const STEP = [{ x: 0, h: 1.05, c: '#efb648' }, { x: -1.62, h: .72, c: '#c3cbd0' }, { x: 1.62, h: .5, c: '#c98a55' }]; // seen from the front: second on the left, third on the right
 // what happens when, in seconds
-export const SHOW = { hop: [1.6, .95, .3], enter: 1.3, give: 3, taken: 3.5, lower: 5.1, bottles: 5.6, shake: 6.1, pop: 7, dry: 10.6, card: 11 };
-const between = (t, a, b) => smooth(clamp((t - a) / (b - a), 0, 1)), SPOT = 4; // metres past the finish arch
+export const SHOW = { hop: [1.6, .95, .3], enter: 1.3, give: 3, taken: 3.5, lower: 5, set: 5.45, bottles: 5.75, shake: 6.1, pop: 7, dry: 10.6, card: 11 };
+const between = (t, a, b) => smooth(clamp((t - a) / (b - a), 0, 1)), PAST = 4; // metres past the finish arch
+
+/** where hands go on the cup, for a figure of size 1: the sides of its base, and its two handles this far out and up */
+const CUP = { base: .135, ear: .225, high: .445 };
 
 export class Podium {
   /** top: the first three, each { name, color, helmet, skin } */
   constructor(scene, track, top, title) {
-    this.t = 0; this.track = track; const p = track.at(SPOT), y = track.surf(SPOT, 0); this.star = { x: p.x, y, z: p.z, s: SPOT, yaw: p.th };
+    const SPOT = (this.spot = track.home + PAST); this.t = 0; this.track = track; const p = track.at(SPOT), y = track.surf(SPOT, 0); this.star = { x: p.x, y, z: p.z, s: SPOT, yaw: p.th };
     this.root = new THREE.Group(); this.root.position.set(p.x, y, p.z); this.root.rotation.y = p.th; scene.add(this.root); this.root.updateMatrixWorld(true);
     const vm = new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true }), add = (parts, to = this.root) => { const m = new THREE.Mesh(merge(parts), vm); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
     const board = (tex, w, h, x, y, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, color: '#dcdcdc' })); m.position.set(x, y, z); this.root.add(m); };
     STEP.forEach((s, i) => { add([box(1.58, s.h + .8, 1.4, s.x, (s.h - .8) / 2, 0, '#f6f1e4'), box(1.6, .07, 1.44, s.x, s.h - .02, 0, s.c)]); board(label(String(i + 1), { w: 256, h: 128, size: 118, bg: '#f6f1e4', fg: '#20302f' }), .25 + s.h * .45, (.25 + s.h * .45) / 2, s.x, s.h - .06 - (.25 + s.h * .45) / 4, .705); if (top[i]) board(label(top[i].name, { w: 256, h: 64, size: 44, bg: top[i].color, fg: new THREE.Color(top[i].color).getHSL({}).l > .62 ? '#20302f' : '#fff8ea' }), 1.3, .2, s.x, s.h - .2 - (.25 + s.h * .45) / 2, .706); });
     add([box(5.5, 3.1, .12, 0, 2.05, -1.15, '#3c74b8'), box(5.5, .12, .16, 0, .56, -1.13, '#dc4a38'), box(5.5, .12, .16, 0, 3.6, -1.13, '#efb648'), ...[-2.7, 2.7].map((x) => box(.12, 4.6, .16, x, 1.4, -1.16, '#f6f1e4'))]);
-    board(label('', { w: 8, h: 8, bg: '#3c74b8' }), 5.3, 2.9, 0, 2.08, -1.086); board(label('LOAM XCO', { w: 1024, h: 192, size: 150, bg: '#3c74b8', fg: '#fff8ea' }), 4.6, .86, 0, 3.05, -1.08); board(label(title, { w: 1024, h: 96, size: 64, bg: '#3c74b8', fg: '#efb648' }), 4.6, .43, 0, 2.42, -1.08);
-    this.riders = STEP.map((s, i) => { if (!top[i]) return null; const g = new THREE.Group(); g.scale.setScalar(S); this.root.add(g); return { g, s, face: 0, fig: new Figure(g, { jersey: top[i].color, helmet: top[i].helmet || '#f6f1e4', skin: top[i].skin, hat: true }) }; });
+    board(label('', { w: 8, h: 8, bg: '#3c74b8' }), 5.3, 2.9, 0, 2.08, -1.086); board(label(BANNER[track.course.kind] || 'LOAM XCO', { w: 1024, h: 192, size: 150, bg: '#3c74b8', fg: '#fff8ea' }), 4.6, .86, 0, 3.05, -1.08); board(label(title, { w: 1024, h: 96, size: 64, bg: '#3c74b8', fg: '#efb648' }), 4.6, .43, 0, 2.42, -1.08);
+    this.riders = STEP.map((s, i) => { if (!top[i]) return null; const g = new THREE.Group(); g.scale.setScalar(S); this.root.add(g); return { g, s, face: 0, fig: new Figure(g, { jersey: top[i].color, helmet: top[i].helmet || '#f6f1e4', skin: top[i].skin, hat: true, kit: { down: 'dh', four: 'enduro' }[track.course.kind] || 'race' }) }; });
     const guide = new THREE.Group(); guide.scale.setScalar(S); this.root.add(guide); this.guide = { g: guide, fig: new Figure(guide, { jersey: '#2b3a4a', helmet: '#efb648', short: '#39464d', shoe: '#2b3134', cap: true }), walk: 0 };
     // the cup
     const gold = '#eab93c', cup = [[.001, .13], [.05, .135], [.03, .17], [.026, .235], [.06, .27], [.125, .34], [.15, .43], [.155, .52], [.168, .535], [.15, .53], [.13, .43], [.001, .33]].map(([r, h]) => new THREE.Vector2(r, h));
@@ -35,7 +39,7 @@ export class Podium {
   }
   dispose() { this.root.removeFromParent(); this.root.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); }); }
   /** the ground under a point of the scene, in its own space */
-  floor(x, z) { const p = this.root.localToWorld(V(x, 0, z)); return this.track.surf(SPOT + z, clamp(x, -3, 3)) - this.root.position.y; }
+  floor(x, z) { const p = this.root.localToWorld(V(x, 0, z)); return this.track.surf(this.spot + z, clamp(x, -3, 3)) - this.root.position.y; }
   bit(kind, p, v, size, color, life) { if (this.bits.length < this.max) this.bits.push({ kind, p, v, size, color, life, age: 0, spin: Math.random() * 9 }); }
   /** does this moment's thing once; returns true the first time */
   cue(name, at) { if (this.t < at || this.cues.has(name)) return false; this.cues.add(name); return true; }
@@ -54,9 +58,12 @@ export class Podium {
         else if (i === 1) { if (up > .3) { const c = Math.abs(Math.sin(t * 5)) * .07; q.h0.set(.03 + c, 1.2, .32); q.h1.set(-.03 - c, 1.2, .32); } else { q.h0.set(.25, 1, .04); q.h1.set(-.25, 1, .04); } nod = .16 - up * .1; } // still not over it: hands on hips, polite applause
         else { const pump = Math.max(0, Math.sin(beat * 1.3)); q.h0.set(.34, 1.55 + pump * .35, .16); q.h1.set(-.34, 1.55 + (1 - pump) * .35, .16); q.chest.y += pump * .02; } // delighted
       }
-      if (i === 0 && t > H.give && t < H.bottles) { // takes the cup in both hands and holds it up high
-        const c = this.cup.position; const give = between(t, H.give, H.taken), down = between(t, H.lower, H.lower + .45), hold = V(0, lerp(1.12, 1.78, up), lerp(.34, .16, up) + Math.sin(t * 5) * .012 * up).multiplyScalar(S).add(V(s.x, s.h + .02, .05)), rest = V(s.x - .52, s.h + .015, .42); c.lerpVectors(this.given || (this.given = c.clone()), hold, give); if (down) c.lerp(rest, down);
-        const grab = V((c.x - s.x) / S, (c.y - s.h - .02) / S + .42, (c.z - .05) / S), a = between(t, H.give, H.give + .3) * (1 - between(t, H.lower + .4, H.bottles)); q.h0.lerp(tmp.copy(grab).add(V(.2, 0, 0)), a); q.h1.lerp(tmp.copy(grab).add(V(-.2, 0, 0)), a); const low = Math.sin(down * Math.PI) * .3; q.hip.y -= low; q.chest.y -= low * 1.5; q.chest.z += low * .5; q.head.y -= low * 1.6; q.head.z += low * .6; nod = -.3 * up;
+      if (i === 0 && t > H.give - .4 && t < H.bottles + .3) { // bends to take the cup by its base, straightens up with it overhead, then sets it down by the handles
+        const c = this.cup.position, bend = between(t, H.give - .4, H.give - .05) * (1 - between(t, H.give + .05, H.taken)), low = between(t, H.lower, H.set) * (1 - between(t, H.set + .05, H.bottles + .1)), stoop = Math.max(bend * .55, low);
+        q.hip.y -= .36 * stoop; q.hip.z -= .16 * stoop; q.chest.y -= .52 * stoop; q.chest.z += .34 * stoop; q.chest.x -= .2 * low; q.head.y -= .56 * stoop; q.head.z += .46 * stoop; q.head.x -= .22 * low; nod = .35 * stoop - .3 * up * (1 - low);
+        if (t > H.give) { const hold = V(0, lerp(1.12, 1.9, up), lerp(.4, .12, up) + Math.sin(t * 5) * .012 * up).multiplyScalar(S).add(V(s.x, s.h + .02, .05)); c.lerpVectors(this.given || (this.given = c.clone()), hold, between(t, H.give, H.taken)); c.lerp(V(s.x - .42, s.h + .015, .5), between(t, H.lower, H.set)); }
+        const a = between(t, H.give - .4, H.give - .05) * (1 - between(t, H.set + .05, H.set + .2)), slide = between(t, H.lower, H.lower + .3), base = V((c.x - s.x) / S, (c.y - g.position.y) / S, (c.z - g.position.z) / S), x = lerp(CUP.base, CUP.ear, slide), y = lerp(.05, CUP.high, slide);
+        for (const [n, sd] of [['h0', 1], ['h1', -1]]) { q[n].lerp(tmp.copy(base).add(V(sd * x, y, 0)), a); if (a > .98) fig.p[n].copy(q[n]); } // no lag: the hands stay on it
       }
       // --- champagne
       const b = this.bottles[i], stand = V(s.x + .5, s.h + .015, .45);
@@ -77,10 +84,10 @@ export class Podium {
       fig.ease(dt); fig.draw(nod);
     });
     { // --- the official who brings the cup
-      const { g, fig } = this.guide, q = fig.q, come = clamp((t - H.enter) / (H.give - H.enter - .15), 0, 1), go = clamp((t - H.taken - .2) / 2, 0, 1), x = go ? lerp(-.1, 4.6, go) : lerp(-4.6, -.1, come), moving = (come > 0 && come < 1) || (go > 0 && go < 1), z = 1.45; this.guide.walk += moving ? dt * 7.5 : 0; const sw = moving ? Math.sin(this.guide.walk) : 0, lift = moving ? Math.max(0, Math.cos(this.guide.walk)) : 0, turned = between(t, H.give - .4, H.give - .05) * (1 - between(t, H.taken, H.taken + .35));
+      const { g, fig } = this.guide, q = fig.q, near = between(t, H.enter + .9, H.give - .3) * (1 - between(t, H.taken, H.taken + .4)), come = clamp((t - H.enter) / (H.give - H.enter - .15), 0, 1), go = clamp((t - H.taken - .2) / 2, 0, 1), x = go ? lerp(-.1, 4.6, go) : lerp(-4.6, -.1, come), moving = (come > 0 && come < 1) || (go > 0 && go < 1), z = 1.45 - .3 * near; this.guide.walk += moving ? dt * 7.5 : 0; const sw = moving ? Math.sin(this.guide.walk) : 0, lift = moving ? Math.max(0, Math.cos(this.guide.walk)) : 0, turned = between(t, H.give - .4, H.give - .05) * (1 - between(t, H.taken, H.taken + .35));
       g.visible = t > H.enter && go < 1; g.position.set(x, this.floor(x, z), z); g.rotation.y = Math.PI / 2 * (1 + turned);
       q.hip.set(0, .95, 0); q.chest.set(0, 1.45, .04); q.head.set(0, 1.68, .06); q.f0.set(.11, .05 + lift * .16, sw * .33); q.f1.set(-.11, .05 + (moving ? Math.max(0, -Math.cos(this.guide.walk)) : 0) * .16, -sw * .33);
-      if (t < H.taken) { const raise = between(t, H.give - .3, H.give + .1); q.h0.set(.17, lerp(1.12, 1.5, raise), .34); q.h1.set(-.17, lerp(1.12, 1.5, raise), .34); if (t < H.give) { this.cup.position.set(0, lerp(.72, 1.1, raise), .36).multiplyScalar(S).applyAxisAngle(UP, g.rotation.y).add(g.position); this.cup.visible = g.visible; } } else { q.h0.set(.26, .88, .08 - sw * .2); q.h1.set(-.26, .88, .08 + sw * .2); }
+      if (t < H.taken) { const raise = between(t, H.give - .3, H.give + .1); const y = lerp(.76, 1.42, raise); if (t < H.give) { q.h0.set(CUP.ear, y + CUP.high, .36); q.h1.set(-CUP.ear, y + CUP.high, .36); } else { q.h0.set(.26, 1.2, .3); q.h1.set(-.26, 1.2, .3); } if (t < H.give) { fig.p.h0.copy(q.h0); fig.p.h1.copy(q.h1); this.cup.position.set(0, y, .36).multiplyScalar(S).applyAxisAngle(UP, g.rotation.y).add(g.position); this.cup.visible = g.visible; } } else { q.h0.set(.26, .88, .08 - sw * .2); q.h1.set(-.26, .88, .08 + sw * .2); }
       fig.ease(dt); fig.draw(0);
     }
     this._bits(dt);

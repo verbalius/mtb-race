@@ -4,10 +4,22 @@ import { clamp, lerp } from './track.js';
 /** Frame geometry in metres and degrees: a cross-country race bike in size S4 / Large, the published numbers of the Specialized Epic 8 (low setting).
  *  Both the drawn bike and the physics are built from it. The game's riders and bikes are drawn 1.18 times life size. */
 export const GEO = { scale: 1.18, head: 65.9, seat: 75.5, reach: .475, stack: .61, rear: .433, front: .777, drop: .042, offset: .044, travel: .12, wheel: .37 };
+/** What each kind of racing rides. Same size of rider and wheels; slacker, longer and with more travel the steeper it gets. */
+export const BUILDS = {
+  race: { head: GEO.head, rear: GEO.rear, front: GEO.front, travF: GEO.travel, travR: GEO.travel },
+  enduro: { head: 64, rear: .439, travF: .17, travR: .155 },
+  // size S4 of the Specialized Demo 11, as published: 62.5 degree head angle, 475 reach, 640 stack, 445 chainstay, 78 degree seat angle, 20 bottom bracket drop, 52 fork offset. That leads to 857 front centre and 1302 wheelbase
+  dh: { head: 62.5, seat: 78, reach: .475, stack: .64, rear: .445, drop: .02, offset: .052, travF: .2, travR: .2 },
+};
+for (const [k, b] of Object.entries(BUILDS)) { for (const q of ['seat', 'reach', 'stack', 'drop', 'offset']) b[q] ??= GEO[q]; if (k !== 'race') b.front = b.reach + (b.stack - b.drop) / Math.tan(b.head * Math.PI / 180) + b.offset / Math.sin(b.head * Math.PI / 180); } // the front wheel follows from the head angle
 export const BIKES = {
   hardtail: { label: 'hardtail', travF: GEO.travel * GEO.scale, travR: .06, kg: 9.2, power: 1.035, sprint: 1.04, rough: 1.4, steady: .92, note: 'Light and direct. Fastest uphill, beats you up on rocks.' },
   full:     { label: 'full suspension', travF: GEO.travel * GEO.scale, travR: GEO.travel * GEO.scale, kg: 10.8, power: 1, rough: 1, steady: 1, note: 'The all-rounder. Calm on rough ground, still climbs well.' },
+  enduro:   { label: 'enduro bike', travF: BUILDS.enduro.travF * GEO.scale, travR: BUILDS.enduro.travR * GEO.scale, kg: 13.4, power: .985, rough: .74, steady: 1.13, tough: 1.5, note: 'Enduro bike: 170 mm fork, coil shock and a slack front end. Lands big jumps softly and still sprints out of a gate.' },
+  dh:       { label: 'downhill bike', travF: BUILDS.dh.travF * GEO.scale, travR: BUILDS.dh.travR * GEO.scale, kg: 15, power: .94, sprint: .97, rough: .56, steady: 1.25, nerve: .55, tough: 2.1, note: 'Downhill bike: 200 mm of travel front and rear, a very slack 62.5° head angle, a double-crown fork, a low saddle and tough tyres. Swallows rocks and drops, hates pedalling.' },
 };
+/** the bike a kind of racing is ridden on, keeping the rider's tyres and pressures */
+export const bikeFor = (kind, o = {}) => (kind === 'four' ? { ...o, bike: 'enduro', susp: 'horst', post: 'dropper' } : kind === 'down' ? { ...o, bike: 'dh', susp: 'horst', post: 'dropper' } : o);
 // How the rear end moves. power / sprint: pedalling efficiency; rough: harshness, times brake or pedal while doing that; bob: how much it bounces under power
 export const SUSP = {
   flex:  { label: 'flex pivot', kg: -.35, power: 1.012, sprint: 1.05, rough: 1.16, brake: 1.3, pedal: 1, bob: .45, note: 'Single pivot with flexing stays. Light and quick under power, but harsher, and it stiffens when you brake on rough ground.' },
@@ -32,7 +44,7 @@ function raw({ bike, front, rear, susp, barF, barR, post }) {
   const b = BIKES[bike] || BIKES.full, u = bike === 'hardtail' ? { ...SUSP.horst, bob: 0 } : SUSP[susp] || SUSP.horst, f = TYRES[front] || TYRES.knobby, r = TYRES[rear] || TYRES.semi;
   const over = (bar) => (clamp(+bar || PRESSURE.base, PRESSURE.min, PRESSURE.max) - PRESSURE.base) / .6, xf = over(barF), xr = over(barR), pf = 1 - .1 * xf, pr = 1 - .1 * xr;
   const mix = (k) => f[k] * pf * .6 + r[k] * pr * .4; // the front tyre matters most in corners
-  const flatF = .6 * Math.exp(-1.1 * xf) / f.tough, flatR = .4 * Math.exp(-1.1 * xr) / r.tough; // and meets the rocks first
+  const flatF = .6 * Math.exp(-1.1 * xf) / f.tough / (b.tough || 1), flatR = .4 * Math.exp(-1.1 * xr) / r.tough / (b.tough || 1); // and meets the rocks first
   return {
     travF: b.travF, travR: b.travR, kg: b.kg + f.kg + r.kg + u.kg + (POSTS[post] || POSTS.dropper).kg, power: b.power * u.power, sprint: (b.sprint || 1) * u.sprint, brake: u.brake, pedal: u.pedal, bob: u.bob, steady: b.steady, rough: b.rough * u.rough * (1 + .08 * xf + .08 * xr),
     roll: f.roll * .45 * (1 - .2 * xf) + r.roll * .55 * (1 - .2 * xr), dry: mix('dry'), wet: mix('wet'), mud: mix('mud'),
@@ -43,7 +55,7 @@ function raw({ bike, front, rear, susp, barF, barR, post }) {
 }
 const BASE = raw(DEFAULT);
 export function makeSetup(o = {}) {
-  const c = { ...DEFAULT, ...(o.bar ? { barF: o.bar, barR: o.bar } : null), ...o }; if (!BIKES[c.bike]) c.bike = DEFAULT.bike; const s = raw(c), out = { ...c, travF: s.travF, travR: s.travR, dropper: c.post !== 'fixed', kg: s.kg, mass: 82 + s.kg - BASE.kg, power: s.power, sprint: s.sprint, brake: s.brake, pedal: s.pedal, bob: s.bob, steady: s.steady, frontShare: s.frontShare, drive: {}, lead: {} };
+  const c = { ...DEFAULT, ...(o.bar ? { barF: o.bar, barR: o.bar } : null), ...o }; if (!BIKES[c.bike]) c.bike = DEFAULT.bike; const s = raw(c), out = { ...c, travF: s.travF, travR: s.travR, dropper: c.post !== 'fixed', kg: s.kg, mass: 82 + s.kg - BASE.kg, power: s.power, sprint: s.sprint, brake: s.brake, pedal: s.pedal, bob: s.bob, steady: s.steady, nerve: BIKES[c.bike].nerve || 1, frontShare: s.frontShare, drive: {}, lead: {} };
   for (const k of ['rough', 'roll', 'dry', 'wet', 'mud', 'puncture']) out[k] = s[k] / BASE[k];
   for (const k of ['dry', 'wet', 'mud']) { out.drive[k] = s.drive[k] / BASE.drive[k]; out.lead[k] = s.lead[k] / BASE.lead[k]; }
   return out;
@@ -54,4 +66,13 @@ export function ratings(o) {
   const s = makeSetup(o), pc = (v, lo, hi) => Math.round(clamp((v - lo) / (hi - lo), .04, 1) * 100);
   const climb = s.power / s.mass * 82 - s.roll * .1; // rolling drag is about a tenth of the effort uphill
   return { kg: s.kg, pedal: pc(s.power * Math.sqrt(s.sprint), .94, 1.08), speed: pc(-s.roll, -1.45, -.4), climb: pc(climb, .78, 1.02), dry: pc(s.dry, .72, 1.12), wet: pc(s.wet, .45, 1.2), down: pc((s.dropper ? 1 : .35) * s.steady / s.rough, .1, 1.5), rough: pc(-s.rough, -1.7, -.5), puncture: pc(-Math.log(s.puncture), -1.2, 1.4) };
+}
+/** The choices in the bike panel. Each discipline (xco, four, down) keeps its own set, in `o.rigs`. */
+export const RIG = Object.keys(DEFAULT), rigOf = (o) => Object.fromEntries(RIG.map((k) => [k, o[k]]));
+/** Files the current choices under the discipline they were made for */
+export const stowRig = (o) => { if (o.rigFor) o.rigs[o.rigFor] = rigOf(o); return o; };
+/** Brings out the bike for this discipline; true if that changed anything. Settings saved before there were separate bikes become the start of all three. */
+export function takeRig(o, kind) {
+  if (o.rigFor === kind) return false; o.rigs ||= { xco: rigOf(o), four: rigOf(o), down: rigOf(o) };
+  stowRig(o); o.rigFor = kind; Object.assign(o, DEFAULT, o.rigs[kind]); if (!BIKES[o.bike]) o.bike = DEFAULT.bike; return true;
 }

@@ -23,6 +23,13 @@ const HSCALE = 1.15;
 /** A worn groove: how deep it is, half the width of its floor, and how far from the middle its walls reach the surface. */
 // The race line through root sections: half its width, and how much of a root is left on it.
 export const RACE = { half: .26, worn: .34 };
+/** Downhills are built to be ridden fast. radius: tightest turn wanted, shift: how far a turn may be moved for it (hairpins stay hairpins and get a bank instead), width: least room to each side, back: how far the woods stand off, clear: space round the clean line past rocks and trunks */
+export const FLOW = { radius: 17, shift: 6, round: 30, width: 2.7, back: 2.4, rock: .75, trunk: 1.95 };
+export const CANYON = { ledge: 1.5, wall: 1.3, need: 13.2 }; // width of the ledge, how much ground each wall takes, and the speed at the lip that reaches the far side
+const GAP = .45; // the far side of a gap is this much of the near side's height, so rolling speed carries over it
+const ROLL = { top: 1.8, foot: 2.2 }; // a boulder's face: rounded over the top, straight down at 45 degrees more than the trail, rounded out at the foot
+const roll = (x, face) => (x < ROLL.top ? x * x / 2 / ROLL.top : x < face - ROLL.foot ? x - ROLL.top / 2 : face - (ROLL.top + ROLL.foot) / 2 - Math.max(0, face - x) ** 2 / 2 / ROLL.foot);
+const AIR = ['slab', 'drop', 'jump', 'double', 'steps', 'rollers']; // whatever leaves the bike in the air needs clear ground after it
 export const RUT = { deep: .16, floor: .1, lip: .3 };
 export class Track {
   constructor(course = COURSES.loam, seed = 7) {
@@ -44,6 +51,7 @@ export class Track {
       const p = [0, 1, 2].map((k) => cr(CP[(i + n - 1) % n][k], CP[i][k], CP[(i + 1) % n][k], CP[(i + 2) % n][k], j / M));
       pts.push(p);
     }
+    if (this.course.kind === 'down') this._flow(pts);
     pts.push(pts[0]);
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     const L = (this.L = cum[cum.length - 1]);
@@ -54,15 +62,32 @@ export class Track {
       const s = i * this.ds; while (cum[k + 1] < s) k++;
       const t = (s - cum[k]) / (cum[k + 1] - cum[k]);
       this.px[i] = lerp(pts[k][0], pts[k + 1][0], t); this.pz[i] = lerp(pts[k][1], pts[k + 1][1], t);
-      y[i] = lerp(pts[k][2], pts[k + 1][2], t) * (this.course.real ? 1 : HSCALE);
+      y[i] = lerp(pts[k][2], pts[k + 1][2], t) * (this.course.real || this.course.fine ? 1 : HSCALE) * (this.course.steep || 1);
     }
-    this.py = this.blur(y, 7); this.climb = 0; for (let i = 0; i < N; i++) this.climb += Math.max(0, this.py[(i + 1) % N] - this.py[i]);
+    this.py = this.blur(y, 7);
+    if (this.course.finish) { // a start ramp that already runs downhill where the riders wait, instead of the hidden way back up; it eases into that further behind
+      const RAMP = 14, EASE = 120, G = .09, k6 = Math.round(6 / this.ds), y6 = this.py[k6], hill = this.py.slice();
+      for (let k = k6 - 1; k > -(RAMP + EASE) / this.ds; k--) { const s = k * this.ds, i = (k + N) % N; this.py[i] = lerp(y6 + G * (6 - Math.max(s, -RAMP)), hill[i], smooth((-RAMP - s) / EASE)); }
+    }
+    this.climb = 0; for (let i = 0; i < N; i++) this.climb += Math.max(0, this.py[(i + 1) % N] - this.py[i]);
     this.th = new Float64Array(N); const k = new Float64Array(N);
     const w = (i) => (i + N) % N;
     for (let i = 0; i < N; i++) this.th[i] = Math.atan2(this.px[w(i + 1)] - this.px[w(i - 1)], this.pz[w(i + 1)] - this.pz[w(i - 1)]);
     for (let i = 0; i < N; i++) k[i] = angDiff(this.th[w(i + 1)], this.th[w(i - 1)]) / (2 * this.ds);
     this.k = this.blur(k, 3);
     this._flyovers();
+  }
+
+  /** Opens up every turn tighter than FLOW.radius, so a downhill can be ridden fast: the points in and around it are pulled towards the middle of their neighbours until it is wide enough. */
+  _flow(pts) {
+    const n = pts.length, step = Math.max(1, Math.round(1.2 / (Math.hypot(pts[40][0] - pts[0][0], pts[40][1] - pts[0][1]) / 40))), m = Math.floor(n / step), p = Array.from({ length: m }, (_, i) => pts[Math.round(i * n / m)].slice(0, 2)), w = (i) => (i + m) % m;
+    const most = FLOW.shift * (this.course.real ? 1 : 2.2), home = p.map((q) => [q[0], q[1]]); for (let k = 0; k < 900; k++) {
+      const pull = new Float64Array(m); let any = false;
+      for (let i = 0; i < m; i++) { const a = p[w(i - 3)], b = p[i], c = p[w(i + 3)], ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1], bend = Math.abs(Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz)) / ((Math.hypot(ux, uz) + Math.hypot(vx, vz)) / 2); if (bend > 1 / FLOW.radius) { any = true; for (let q = -9; q <= 9; q++) { const j = w(i + q); pull[j] = Math.max(pull[j], 1 - Math.abs(q) / 10); } } }
+      if (!any) break; const old = p.map((q) => [q[0], q[1]]); for (let i = 0; i < m; i++) if (pull[i]) { for (const x of [0, 1]) p[i][x] += pull[i] * .5 * ((old[w(i - 3)][x] + old[w(i + 3)][x]) / 2 - old[i][x]); const dx = p[i][0] - home[i][0], dz = p[i][1] - home[i][1], far = Math.hypot(dx, dz); if (far > most) { p[i][0] = home[i][0] + dx * most / far; p[i][1] = home[i][1] + dz * most / far; } }
+    }
+    for (let k = 0; k < FLOW.round; k++) { const old = p.map((q) => [q[0], q[1]]); for (let i = 0; i < m; i++) { const far = Math.min(1, Math.hypot(old[i][0] - home[i][0], old[i][1] - home[i][1]) / 2); for (const x of [0, 1]) p[i][x] += far * .5 * ((old[w(i - 2)][x] + old[w(i + 2)][x]) / 2 - old[i][x]); } } // the few that ran into that limit are rounded off
+    for (let i = 0; i < n; i++) { const f = i * m / n, a = Math.floor(f); for (const x of [0, 1]) pts[i][x] = lerp(p[a][x], p[w(a + 1)][x], f - a); }
   }
 
   /** Where the course crosses itself one pass goes over a wooden bridge and the other dips under it. `lift` is how far the deck stands above the ground. */
@@ -101,9 +126,11 @@ export class Track {
     const N = this.N, c = Math.round(this.wrap(hint) / this.ds); let bi = 0, bd = 1e18;
     for (let j = -win; j <= win; j++) { const i = (c + j + 2 * N) % N, dx = x - this.px[i], dz = z - this.pz[i], q = dx * dx + dz * dz; if (q < bd) { bd = q; bi = i; } }
     const th = this.th[bi], dx = x - this.px[bi], dz = z - this.pz[bi];
-    const a = clamp(dx * Math.sin(th) + dz * Math.cos(th), -this.ds, this.ds), s = this.wrap(bi * this.ds + a);
-    const p = this.at(s);
-    return { s, d: (x - p.x) * Math.cos(p.th) - (z - p.z) * Math.sin(p.th) };
+    const a = clamp(dx * Math.sin(th) + dz * Math.cos(th), -this.ds, this.ds); let s = this.wrap(bi * this.ds + a), p = this.at(s), d = (x - p.x) * Math.cos(p.th) - (z - p.z) * Math.sin(p.th);
+    if (Math.abs(d) < 9) for (let n = 0; n < 3; n++) { // the exact spot: in a bend the first guess is some 20 cm out, and on a steep trail that is a step in the ground
+      const e = (x - p.x) * Math.sin(p.th) + (z - p.z) * Math.cos(p.th); if (Math.abs(e) < .002) break; s = this.wrap(s + clamp(e / clamp(1 - this.samp(this.k, s) * d, .35, 2), -1, 1)); p = this.at(s); d = (x - p.x) * Math.cos(p.th) - (z - p.z) * Math.sin(p.th);
+    }
+    return { s, d };
   }
   nearest(x, z) {
     let bi = 0, bd = 1e18;
@@ -113,25 +140,44 @@ export class Track {
 
   /** is this spot clear of every other pass of the trail? s says which pass it belongs to */
   free(x, z, s, room = .5) { const q = this.nearest(x, z); return Math.abs(this.delta(q.s, s)) < 25 || Math.abs(q.d) > this.width(q.s) + room; }
+  /** the wave at s: { f, i: which one, q: how far along it, 0.5 is the crest }, or null */
+  waveAt(s) { const f = this.inFeature('rollers', s); if (!f) return null; const x = (this.wrap(s) - f.s0) / f.wave; return { f, i: Math.min(f.n - 1, Math.floor(x)), q: x % 1 }; }
   /** which side of the trail has more room before the next pass */
   roomy(s) { const gap = (sd) => { let b = 60; for (let r = 6; r < 60; r += 3) { const p = this.at(s, sd * r), q = this.nearest(p.x, p.z); if (Math.abs(this.delta(q.s, s)) > 25) { b = r; break; } } return b; }; return gap(1) >= gap(-1) ? 1 : -1; }
 
   _features() {
     const S = this.sAt, N = this.N;
     const C = this.course, range = ([a, b]) => [S(a), S(b)];
-    this.features = C.features.map(({ a, b, ...o }) => ({ ...o, s0: S(a), s1: S(b) }));
-    this.bumps = this.features.filter((f) => ['jump', 'double', 'drop', 'rollers', 'steps'].includes(f.type));
+    this.run = C.finish ? S(C.finish) : 0; this.span = this.run ? this.run + 12 : this.L; this.home = this.run; // home: where the finish line is
+    this.features = C.features.map(({ a, b, ...o }) => ({ ...o, s0: S(a), s1: S(b) })); if (C.kind === 'down') this._straightRoots();
+    // Jumps are shaped here, to suit the ground: a long take-off that does not kick, and a landing that fills the room before the next obstacle, so arriving flat out still puts the wheels down on a slope. It may run into the start of a berm, which is only a bank.
+    for (const f of this.features) if (f.type === 'jump' || f.type === 'double') {
+      const next = Math.min(...this.features.map((o) => (o === f || ['camber', 'edge', 'glade', 'narrow'].includes(o.type) ? 1e3 : this.delta(o.s0, f.s0) + (o.type === 'berms' ? 8 : 0))).filter((d) => d > 0)), fall = (this.samp(this.py, f.s0 - 40) - this.samp(this.py, f.s0)) / 40, fast = clamp((fall - .16) / .05, 0, 1);
+      f.up = 8.5 + .5 * fast + (f.wide ? 2 : 0); f.top = f.wide || (f.gap ? 3.6 : f.type === 'double' ? 3.9 + .5 * fast : 3.5 + 1.8 * fast); f.down = clamp(next - 2 - f.up - f.top, 9, f.deep ? 73 : f.wide ? 52 : f.gap || this.course.kind === 'down' ? 27 : 20); f.s1 = f.s0 + f.up + f.top + f.down;
+    }
+    if (C.kind === 'down') for (const f of this.features) if (f.type === 'drop') f.s0 = Math.min(f.s0, f.s1 - f.h * 4.8); // a big drop needs a long lead-in, or it would throw the bike up
+    for (const f of this.features) if (f.type === 'slab') { f.crest = f.s1; f.s0 = f.crest - f.h * 4.6; f.face = f.h + (ROLL.top + ROLL.foot) / 2; f.s1 = f.crest + f.face; } // a boulder in the trail: up its long back, then down its steep face
+    for (const f of this.features) if (f.type === 'rollers') { // waves. Where the riding is fast they are long and low, so there is time to pump each one and the wheels stay down
+      if (C.kind === 'four') { const near = (q) => this.features.filter((o) => o !== f && o.type !== 'narrow' && q(o)); f.s0 = Math.max(f.s0 - 14, ...near((o) => o.s0 < f.s0).map((o) => o.s1 + (o.type === 'berms' ? 0 : 2))); f.s1 = Math.min(f.s1 + 14, ...near((o) => o.s0 > f.s1).map((o) => o.s0 - (o.type === 'berms' ? 0 : 2))); }
+      f.n = C.kind ? Math.max(2, Math.round((f.s1 - f.s0) / 9.6)) : 5; f.wave = (f.s1 - f.s0) / f.n; f.h = C.kind ? Math.min(.5, f.wave ** 2 * (C.kind === 'four' ? .0043 : .0036)) : .42;
+    }
+    this.pitch = this.features.filter((f) => f.steep); for (const f of this.pitch) { // cut down into the hill, never built up on it, so the way through can be seen from above; the trail makes the height up again in a long easy run-out
+      const n = f.s1 - f.s0, out = (f.out = f.steep * 9); for (let i = 0; i < N; i++) { const x = this.delta(i * this.ds, f.s0), q = x / n; if (x > 0 && x < n + out) this.py[i] -= f.steep * (q < 1 ? q - Math.sin(q * Math.PI * 2) * .09 : 1 - smooth((x - n) / out)); } }
+    this.canyon = this.features.find((f) => f.deep); // the one real canyon a course can have
+    this.bumps = this.features.filter((f) => ['jump', 'double', 'drop', 'rollers', 'steps', 'slab'].includes(f.type));
     const mask = (list, r) => { const a = new Float64Array(N); for (let i = 0; i < N; i++) { const s = i * this.ds; for (const f of list) if (s >= f.s0 && s <= f.s1) a[i] = 1; } return this.blur(a, r); };
     const of = (t) => this.features.filter((f) => f.type === t);
     this.rutM = mask(of('ruts'), 3); this.mudM = mask(of('mud'), 3); this.rockM = mask(of('rocks').filter((f) => !f.light), 3);
+    this.ramp = C.kind === 'down' ? 1.55 : .68; // how far to its safe side the roll-down of a drop begins
     const bm = mask(of('berms'), 4), bk = new Float64Array(N);
-    for (let i = 0; i < N; i++) bk[i] = bm[i] * clamp(this.k[i] / .055, -1, 1);
+    const fast = (this.fast = C.kind === 'down'); if (fast) for (let i = 0; i < N; i++) if (Math.abs(this.k[i]) > .018 && i * this.ds < this.run && !this.features.some((f) => ['drop', 'jump', 'double', 'slab', 'rocks', 'boulders', 'narrow', 'steps', 'rollers'].includes(f.type) && i * this.ds > f.s0 - 4 && i * this.ds < f.s1 + 4)) bm[i] = Math.max(bm[i], this.features.some((f) => f.type === 'glade' && i * this.ds > f.s0 - 4 && i * this.ds < f.s1 + 4) ? .5 : 1); // every open turn has a bank to lean on
+    for (let i = 0; i < N; i++) bk[i] = bm[i] * clamp(this.k[i] / (fast ? .034 : .055), -1, 1);
     this.berm = this.blur(bk, 4);
     this.bridgeM = mask(of('bridge'), 1); this.camber = mask(of('camber'), 5); of('camber').forEach((f) => { for (let i = 0; i < N; i++) this.camber[i] *= f.tilt; });
     this.edgeM = mask(of('edge'), 9); this.edge = of('edge')[0];
     const W = new Float64Array(N);
     const wide = C.wide.map(([a, b, w]) => [S(a), S(b), w]);
-    for (let i = 0; i < N; i++) { const s = i * this.ds; W[i] = 1.9; for (const [a, b, w] of wide) if (s >= a && s <= b) W[i] = w; }
+    for (let i = 0; i < N; i++) { const s = i * this.ds; W[i] = 1.9; for (const [a, b, w] of wide) if (s >= a && s <= b) W[i] = w; if (fast && s < this.run) W[i] = Math.max(W[i], FLOW.width); for (const f of this.features) { const room = { slab: 3.2, boulders: 4.4 }[f.type]; if (room && s > f.s0 - 7 && s < f.s1 + 9) W[i] = Math.max(W[i], room); } for (const f of this.features) if (f.type === 'narrow' && s > f.s0 && s < f.s1) W[i] = Math.min(W[i], f.half + (fast ? .4 : 0)); }
     this.W = this.blur(W, 4);
     this.forest = C.forest.map(range); // singletrack squeezed between trees
     this.paved = (C.paved || []).map(range);
@@ -148,24 +194,55 @@ export class Track {
   inFeature(type, s) { s = this.wrap(s); return this.features.find((f) => f.type === type && s >= f.s0 && s <= f.s1); }
   zoneAt(s) { s = this.wrap(s); return this.zones.find((z) => s >= z.s0 && s <= z.s1); }
 
+  /** how long the built-up landing of a drop can be before the next obstacle */
+  /** Downhill, roots in a turn cannot be ridden at speed: each root section moves to the nearest straight, clear bit of trail, shorter if need be, or goes. */
+  _straightRoots() {
+    const FLY = ['jump', 'double', 'drop', 'slab', 'chasm'], end = (this.run || this.L) - 30;
+    for (const f of this.features.filter((o) => o.type === 'roots')) {
+      f.dice = [f.s0, f.s1]; const long = f.s1 - f.s0; let best = null;
+      const ok = (a, b, lim) => { if (a < 20 || b > end) return false; for (let s = a - 9; s <= b + 4; s++) if (Math.abs(this.samp(this.k, s)) > lim) return false; return !this.features.some((o) => o !== f && !['camber', 'edge'].includes(o.type) && o.s1 + (FLY.includes(o.type) ? 28 : 6) > a && o.s0 - (FLY.includes(o.type) ? 12 : 4) < b) && !this.zones?.some((z) => z.s1 + 4 > a && z.s0 - 4 < b); };
+      for (const [len, lim, far] of [[long, .02, 60], [12, .02, 90], [9, .024, 140], [8, .03, 200]]) { if (len > long) continue; for (let x = 0; x <= far && !best; x++) for (const q of [x, -x]) if (!best && ok(f.s0 + q, f.s0 + q + len, lim)) best = [f.s0 + q, f.s0 + q + len]; if (best) break; }
+      if (best) [f.s0, f.s1] = best; else f.gone = true;
+    }
+    this.lostRoots = this.features.filter((f) => f.gone); this.features = this.features.filter((f) => !f.gone);
+  }
+  _runout(f) { if (!f.long) return this.fast ? 14 : 9; const next = Math.min(...this.features.map((o) => (o === f || ['glade', 'berms', 'camber', 'edge'].includes(o.type) ? 1e3 : this.delta(o.s0, f.s1))).filter((d) => d > 0)); return clamp(next - 3, 15, 27); }
+  /** where a boulder's open side ends, which is never a straight line, and how its back is rounded and lumpy (1 is its full height) */
+  rim(s) { return .42 + .3 * noise(s * .55, 31); }
+  hump(s, d) { return 1 - .035 * Math.max(0, -d - .4) ** 2 - .05 * Math.max(0, noise(s * .7 + 9, d * 1.1 + 4)); }
   /** Man-made shapes added on top of the smooth profile */
   extra(s, d = 0) {
     s = this.wrap(s); let h = 0;
     for (const f of this.bumps) {
-      const x = s - f.s0; if (x < 0 || x > 60) continue;
+      const x = s - f.s0; if (x < 0 || x > 100) continue;
       if (f.type === 'drop') { // one side is a sheer drop, the other a roll-down ramp
         const u = f.s1 - f.s0; if (x < u) h += f.h * smooth(x / u);
-        else { const safe = smooth((d * f.safe - .5) / .35), sheer = x < u + .45 ? 1 - (x - u) / .45 : 0; h += f.h * lerp(sheer, 1 - smooth((x - u) / (f.h * 4.5)), safe);
-          f.bank ??= f.h < 2 ? 0 : clamp((.17 - (this.samp(this.py, f.s1 + 1) - this.samp(this.py, f.s1 + 8)) / 7) * 6.5, 0, 1); // a big one on flat ground gets a built-up landing that slopes away, as on a real course
-          if (f.bank) h += f.bank * (1 - safe) * (1 - sheer) * (1 - smooth((x - u - .6) / 9)); }
-      } else if (f.type === 'steps') { if (s < f.s1) { const n = Math.round((f.s1 - f.s0) / 2.6), q = (x / (f.s1 - f.s0)) * n % 1; h += f.h * (q < .86 ? q / .86 : (1 - q) / .14); } }
-      else if (f.type === 'rollers') { if (s < f.s1) h += .42 * (1 - Math.cos(x / (f.s1 - f.s0) * Math.PI * 2 * 5)) / 2; }
+        else { const safe = this.fast ? smooth((d * f.safe - .9) / .8) : smooth((d * f.safe - .5) / .35), sheer = x < u + .45 ? 1 - (x - u) / .45 : 0; h += f.h * lerp(sheer, 1 - smooth((x - u) / (f.h * 4.5)), safe);
+          f.bank ??= f.h < 2 ? 0 : clamp((.17 - (this.samp(this.py, f.s1 + 1) - this.samp(this.py, f.s1 + 8)) / 7) * 6.5, 0, 1); if (f.long == null) { f.long = f.h > 2.4 && this.course.kind === 'down' ? 1 : 0; if (f.long) f.bank = Math.max(f.bank, (f.h - 1.7) * .62 + .25); } // a big one on flat ground gets a built-up landing that slopes away, as on a real course
+          if (f.bank) h += f.bank * (1 - safe) * (1 - sheer) * (1 - smooth((x - u - .6) / (f.run ??= this._runout(f)))); }
+      } else if (f.type === 'slab') { if (s < f.s1) h += (s < f.crest ? f.h * smooth(x / (f.crest - f.s0)) : f.h - roll(s - f.crest, f.face)) * (1 - smooth((d * f.safe - this.rim(s)) / .35)) * this.hump(s, d * f.safe); // it fills most of the trail; there is flat ground past its safe side
+      } else if (f.type === 'steps') { if (s < f.s1) { const n = Math.round((f.s1 - f.s0) / (f.loam ? 4.6 : 2.6)), q = (x / (f.s1 - f.s0)) * n % 1, lip = f.loam ? .78 : .86; h += f.h * (q < lip ? (f.loam ? smooth(q / lip) : q / lip) : f.loam ? 1 - smooth((q - lip) / (1 - lip)) : (1 - q) / .14); } }
+      else if (f.type === 'rollers') { if (s < f.s1) h += f.h * (1 - Math.cos(x / f.wave * Math.PI * 2)) / 2; }
       else if (x < f.up) h += f.h * Math.pow(x / f.up, 1.6);
-      else if (x < f.up + f.top) h += f.type === 'double' ? f.h * (1 - .4 * Math.sin((x - f.up) / f.top * Math.PI)) : f.h;
-      else if (x < f.up + f.top + f.down) h += f.h * (1 - smooth((x - f.up - f.top) / f.down));
+      else if (f.deep) h += this.chasm(f, x, d);
+      else if (x < f.up + f.top) h += f.wide ? f.h * (lerp(1, .32, (x - f.up) / f.top) - f.gap * Math.sin(Math.pow((x - f.up) / f.top, .55) * Math.PI)) : f.gap ? f.h * (lerp(1, GAP, (x - f.up) / f.top) - f.gap * Math.sin((x - f.up) / f.top * Math.PI)) : f.type === 'double' ? f.h * (1 - .28 * Math.sin((x - f.up) / f.top * Math.PI)) : f.h;
+      else if (f.wide) { const q = x - f.up - f.top, low = -.7 * f.h; if (q < f.down) h += q < 27 ? lerp(f.h * .32, low, smooth(q / 27)) : low * (1 - smooth((q - 27) / (f.down - 27))); } // a huge gap has its landing dug into the hill, so a steep slope meets the bike
+      else if (x < f.up + f.top + f.down) h += f.h * (f.gap ? GAP : 1) * (1 - smooth((x - f.up - f.top) / f.down));
     }
     return h + this.chopAt(s, d);
   }
+  /** Past the lip of a canyon: x metres into the feature. Sheer walls, a floor far below, the ledge along the safe side, and a landing dug deep into the slope beyond. */
+  chasm(f, x, d) {
+    const u = x - f.up, far = -.8, low = -5, dig = 46, len = f.down - dig;
+    if (u >= f.top) { const q = u - f.top; return q >= f.down ? 0 : q < dig ? lerp(far, low, (smooth((q + 6) / (dig + 6)) - .036) / .964) : low * (1 - smooth((q - dig) / len)); }
+    const rim = lerp(f.h, far, smooth(u / f.top)), ledge = smooth((d * f.safe - (this.width(f.s0 + x) - CANYON.ledge)) / .3); return rim - f.deep * smooth(u / CANYON.wall) * smooth((f.top - u) / CANYON.wall) * (1 - ledge);
+  }
+  /** How deep a landing is dug into the hill at s, so the hillside around it can be cut back to match */
+  dug(s) { let m = 0; for (const f of this.bumps) if (f.wide) { const x = this.delta(s, f.s0) - f.up - f.top; if (x > -1 && x < f.down) m = Math.max(m, -this.extra(this.wrap(s), 0)); } return m; }
+  /** How far across the canyon s is: 0 to 1 between the rims, or null anywhere else */
+  over(s) { const f = this.canyon; if (!f) return null; const u = (this.delta(this.wrap(s), f.s0) - f.up) / f.top; return u > 0 && u < 1 ? u : null; }
+  /** the height of the rim-to-rim line there: below it, you are in the canyon */
+  brink(s) { const f = this.canyon; return this.samp(this.py, s) + lerp(f.h, -.8, smooth(this.over(s))); }
   /** Worn ground: ripples dug by braking before the tight turns, and lumpy natural bumps. `side` is the smoother line. */
   chopAt(s, d = 0) {
     for (const c of this.chop || []) {
@@ -177,20 +254,35 @@ export class Track {
     return 0;
   }
   _chop() {
+    if (this.course.kind === 'four') { this.chop = []; return; } // a built track, kept smooth
     const L = this.L, picks = []; const bend = (a, b) => { let m = 0; for (let s = a; s <= b; s += 1.5) m = Math.max(m, Math.abs(this.samp(this.k, s))); return m; };
-    const clear = (a, b) => a > 40 && b < L - 25 && !this.features.some((f) => f.type !== 'camber' && (f.type === 'berms' ? f.s1 + 2 > a && f.s0 < b : f.s1 + (f.down || 0) + 14 > a && f.s0 < b + 5)) && !this.zones.some((z) => z.s1 > a - 5 && z.s0 < b + 5) && !this.paved.some(([p, q]) => q > a && p < b) && !this.rails.some((o) => o.s > a - 5 && o.s < b + 5) && this.deck(a) < .02 && this.deck(b) < .02 && this.deck((a + b) / 2) < .02;
-    const far = (s) => picks.every((q) => Math.abs(this.delta(q.s0, s)) > L / 11);
+    const clear = (a, b, brake) => a > 40 && b < (this.run || L) - 25 && !this.features.some((f) => f.type !== 'camber' && !(brake && f.type === 'berms') && (f.type === 'berms' ? f.s1 + 2 > a && f.s0 < b : f.s1 + (f.down || 0) + (!brake || AIR.includes(f.type) ? 14 : 3) > a && f.s0 < b + 5)) && !this.zones.some((z) => z.s1 > a - 5 && z.s0 < b + 5) && !this.paved.some(([p, q]) => q > a && p < b) && !this.rails.some((o) => o.s > a - 5 && o.s < b + 5) && this.deck(a) < .02 && this.deck(b) < .02 && this.deck((a + b) / 2) < .02;
+    const far = (s, m) => picks.every((q) => Math.abs(this.delta(q.s0, s)) > m), flat = (a, b) => { for (let s = a; s <= b; s += 1.5) if (Math.abs(this.samp(this.berm, s)) > (this.fast ? .85 : .5)) return false; return true; };
     for (const brake of [true, false]) {
-      const list = []; for (let s = 42; s < L - 40; s += 2) { const e = s + (brake ? 11 : 15); if (!clear(s, e) || bend(s, e) > .075) continue; const fall = this.samp(this.py, s) - this.samp(this.py, e); list.push([brake ? bend(e, e + 9) + fall * .02 : fall * .1 + noise(s * .3, 5), s, e]); }
-      list.sort((a, b) => b[0] - a[0]); let n = 0; for (const [v, s, e] of list) { if (n >= 3 || (brake && v < .08)) break; if (!far(s)) continue; n++; picks.push({ s0: s, s1: e, brake, h: brake ? .085 : .15, side: brake ? Math.sign(this.samp(this.k, e + 4)) || 1 : n % 2 ? 1 : -1 }); }
+      const list = []; for (let s = 42; s < L - 40; s += brake ? 1 : 2) { const e = s + (brake ? 10 : 15); if (!clear(s, e, brake) || bend(s, e) > .075 || (brake && !flat(s, e))) continue; const fall = this.samp(this.py, s) - this.samp(this.py, e); const turn = bend(e, e + 7); if (brake && turn < (this.course.kind === 'down' ? .03 : .055)) continue; // gentler turns count downhill, where they are taken twice as fast
+        list.push([brake ? turn + fall * .02 : fall * .1 + noise(s * .3, 5), s, e]); }
+      const most = brake ? this.course.tips ? 1 : Math.max(3, Math.round((this.run || L) / 110)) : 3; // riders brake before nearly every tight turn, so that is where the ground gets chewed up
+      list.sort((a, b) => b[0] - a[0]); let n = 0; for (const [v, s, e] of list) { if (n >= most) break; if (!far(s, brake ? 38 : L / 11)) continue; n++; picks.push({ s0: s, s1: e, brake, h: (brake ? .085 : .15) * (this.fast ? .65 : 1), side: brake ? Math.sign(this.samp(this.k, e + 4)) || 1 : n % 2 ? 1 : -1 }); }
     }
     this.chop = picks; for (const c of picks) this.callouts.push({ s: c.s0, label: c.brake ? 'braking bumps' : 'bumps', type: 'bumps' }); this.callouts.sort((a, b) => a.s - b.s);
+  }
+  /** Some of the turns have ruts worn right round them. They have their own dice, so nothing else on a course moves. */
+  _bendRuts() {
+    this.bendRuts = []; if (this.course.kind === 'four') return; const r = makeRng(61), sharp = this.course.kind === 'down' ? .026 : .045, end = (this.run || this.L) - 25, K = (s) => this.samp(this.k, s);
+    for (let s = 45; s < end; s++) {
+      if (Math.abs(K(s)) < sharp) continue; const q = Math.sign(K(s)), a = s; while (s < end && K(s) * q > sharp * .75) s++; const b = s, luck = r();
+      if (b - a < 7 || b - a > 45 || luck > .6 || this.bendRuts.some((o) => a - o.s1 < 45)) continue; let ok = true; for (let x = a - 3; x < b + 3; x += 2) if (this.width(x) < 1.5 || this.width(x) > 3 || this.deck(x) > .02 || this.samp(this.bridgeM, x) > .05 || this.samp(this.edgeM, x) > .05) ok = false;
+      if (!ok || this.features.some((f) => !['camber', 'berms'].includes(f.type) && f.s1 + (f.down || 0) + (AIR.includes(f.type) ? 14 : 3) > a && f.s0 < b + 5) || this.zones.some((z) => z.s1 > a - 5 && z.s0 < b + 5) || this.paved.some(([p, e]) => e > a && p < b) || this.rails.some((o) => o.s > a - 5 && o.s < b + 5)) continue;
+      this.bendRuts.push({ s0: a, s1: b, q }); this.callouts.push({ s: a, label: 'rutted corner', type: 'ruts' });
+    }
+    for (const o of this.bendRuts) for (let i = Math.floor(o.s0 / this.ds); i <= o.s1 / this.ds; i++) this.rutM[i] = Math.max(this.rutM[i], .8 * smooth((i * this.ds - o.s0) / 3) * smooth((o.s1 - i * this.ds) / 3));
+    this.callouts.sort((a, b) => a.s - b.s);
   }
   rutLines(s) { const k = Math.min(1, this.width(s) / 1.7); return [k * (.62 + .2 * Math.sin(s * .11)), k * (-.66 + .2 * Math.sin(s * .09 + 2))]; }
   surf(s, d, ruts = true) {
     let h = this.samp(this.py, s) + this.extra(s, d) + this.samp(this.camber, s) * d;
     const b = this.samp(this.berm, s);
-    if (b) h += 1.45 * Math.abs(b) * Math.pow(clamp(-d * Math.sign(b) / this.width(s), 0, 1), 1.7);
+    if (b) h += (this.fast ? 1.6 : 1.45) * Math.abs(b) * Math.pow(clamp(-d * Math.sign(b) / this.width(s), 0, 1), this.fast ? 1.5 : 1.7);
     if (ruts) { const m = this.samp(this.rutM, s); if (m > .05) for (const r of this.rutLines(s)) { const q = Math.abs(d - r); if (q < RUT.lip) h -= m * RUT.deep * Math.min(1, (RUT.lip - q) / (RUT.lip - RUT.floor)); } }
     return h;
   }
@@ -222,8 +314,10 @@ export class Track {
       if (river) h = lerp(Math.min(h, river.y - 1.4), h, smooth((Math.abs(z - river.z - Math.sin(x / 45) * 7) - river.w * .7) / 6));
       const em = this.samp(this.edgeM, p.s); if (em > .02 && p.d * this.edge.side > 0) h -= em * this.edge.depth * smooth((dist - W - 1.2) / 7) * (1 - smooth((dist - 45) / 50));
       const bm = this.samp(this.bridgeM, p.s); if (bm > .02) h -= bm * 1.9 * (1 - smooth((dist - 9) / 9));
+      const dug = this.dug(p.s); if (dug > .05) h -= dug * (1 - smooth((dist - W - 2) / 10));
+      const cn = this.over(p.s); if (cn != null) h -= this.canyon.deep * smooth(cn * 5) * smooth((1 - cn) * 5) * (1 - smooth((dist - 24) / 16)); // the canyon runs on through the hill on both sides
       if (lake) h = lerp(Math.min(h, lake.y - 1.6), h, smooth((Math.hypot(x - lake.x, z - lake.z) / lake.r - .9) / .55));
-      const id = j * nx + i; H[id] = h; D[id] = dist; V[id] = dist < W + 1.2 && up < .2 ? Math.min(h, this.samp(this.py, p.s)) - .9 : h;
+      const id = j * nx + i; H[id] = h; D[id] = dist; V[id] = dist < W + 1.2 && up < .2 && !this.gone(p.s) ? Math.min(h, this.samp(this.py, p.s)) - .9 : h;
     }
     this.grid = { x0, z0, nx, nz, cell: CELL, H, D, V };
   }
@@ -237,8 +331,8 @@ export class Track {
   /** Roots that snake along the trail instead of across it: thick in the root sections, plus a few patches of their own. */
   _longRoots() {
     const r = makeRng(23); this.rails = []; const patches = this.features.filter((f) => f.type === 'roots').map((f) => [f.s0, f.s1]), L = this.L;
-    const calm = (a, b) => { for (let s = a; s <= b; s += 2) if (Math.abs(this.samp(this.k, s)) > .07 || this.deck(s) > .02 || Math.abs(this.samp(this.berm, s)) > .1 || this.samp(this.edgeM, s) > .05) return false; return !this.features.some((f) => f.type !== 'camber' && f.s1 > a - 18 && f.s0 < b + 9) && !this.zones.some((z) => z.s1 > a - 5 && z.s0 < b + 5) && !this.paved.some(([p, q]) => q > a && p < b); };
-    for (const woods of [true, false]) for (let s = 70, n = 0; s < L - 60 && patches.filter((p) => p.own).length < 3; s += 6) { const e = s + 13, inWoods = this.forest.some(([a, b]) => s > a && e < b); if (inWoods !== woods || !calm(s, e) || patches.some((p) => p.own && Math.abs(this.delta(p[0], s)) < L / 6)) continue; patches.push(Object.assign([s, e], { own: true })); this.callouts.push({ s, label: 'long roots', type: 'roots' }); }
+    const calm = (a, b) => { for (let s = a; s <= b; s += 2) if (Math.abs(this.samp(this.k, s)) > (this.fast ? .024 : .07) || this.deck(s) > .02 || Math.abs(this.samp(this.berm, s)) > .1 || this.samp(this.edgeM, s) > .05) return false; return !this.features.some((f) => f.type !== 'camber' && f.s1 > a - 18 && f.s0 < b + 9) && !this.zones.some((z) => z.s1 > a - 5 && z.s0 < b + 5) && !this.paved.some(([p, q]) => q > a && p < b); };
+    if (this.course.kind !== 'four') for (const woods of [true, false]) for (let s = 70, n = 0; s < (this.run || L) - 60 && patches.filter((p) => p.own).length < 3; s += 6) { const e = s + 13, inWoods = this.forest.some(([a, b]) => s > a && e < b); if (inWoods !== woods || !calm(s, e) || patches.some((p) => p.own && Math.abs(this.delta(p[0], s)) < L / 6)) continue; patches.push(Object.assign([s, e], { own: true })); this.callouts.push({ s, label: 'long roots', type: 'roots' }); }
     this.callouts.sort((a, b) => a.s - b.s);
     for (const { 0: a, 1: b, own } of patches) for (let s = a + 1; s < b - 1; s += own ? 3.6 + r() * 2.6 : 4.5 + r() * 4) {
       const len = 3.2 + r() * 3, mid = Math.min(s + len / 2, b), W = this.width(mid), sd = r() < .5 ? -1 : 1, d = own ? sd * (.15 + r() * (W - .6)) : sd * (.72 + r() * Math.max(0, W - 1.05)), slope = own ? -sd * (.02 + r() * .15) : sd * r() * .06; // among the crossways roots the middle stays clear
@@ -264,7 +358,7 @@ export class Track {
   /** Root sections: every root starts at the foot of a tree beside the trail, thick at the trunk and thinner towards its tip. `off` roots run away from the trail. */
   _rootGardens() {
     const r = makeRng(83); this.rootTrees = []; this.offRoots = [];
-    for (const f of this.features) if (f.type === 'roots') for (let s = f.s0 + .5, sd = r() < .5 ? -1 : 1; s < f.s1; s += 1.7 + r() * 1.3, sd = r() < .75 ? -sd : sd) {
+    for (const f of this.features) if (f.type === 'roots') for (let s = f.s0 + .5, sd = r() < .5 ? -1 : 1; s < f.s1; s += (1.7 + r() * 1.3) * (this.fast ? 1.45 : 1), sd = r() < .75 ? -sd : sd) {
       const q = [sd, -sd].find((q) => this._treeSpot(s, q, 1)); if (!q) continue; const W = this.width(s), d = q * (W + .95 + r() * .5), thick = .085 + r() * .035; this.rootTrees.push({ s, d, h: .85 + r() * .5, k: r() });
       const grow = (list, to, ang, fat) => list.push({ s: s + Math.tan(ang) * (to - d) / 2, d: (d + to) / 2, len: Math.abs(to - d), ang, r: thick * fat, foot: Math.sign(d - to) });
       for (let n = 0, m = 2 + Math.floor(r() * 2); n < m; n++) grow(this.roots, -q * W * (r() * 1.35 - .35), (n - (m - 1) / 2) * .5 + (r() - .5) * .35, 1 - .15 * n);
@@ -272,9 +366,13 @@ export class Track {
       for (const e of [-1, 1]) if (r() < .7) grow(this.offRoots, d - q * (.45 + r() * .2), e * (1 + r() * .15), .85); // along the edge of the trail
     }
   }
+  /** The part of a downhill loop nobody rides: no trail is drawn there. */
+  gone(s) { return !!this.run && s > this.run + 75 && s < this.L - 25; }
+  /** How far a race goes: so many laps, or to the bottom of a downhill course. 999 laps means riding round and round behind the menu. */
+  goal(laps) { return this.run && laps < 99 ? this.run : laps * this.L; }
   /** Is there room for a trunk beside the trail here? */
   _treeSpot(s, q, out) {
-    if (this.deck(s) > .02 || this.zones.some((z) => s > z.s0 - 6 && s < z.s1 + 4) || (this.samp(this.edgeM, s) > .05 && q === this.edge.side) || this.samp(this.bridgeM, s) > .05 || this.features.some((f) => ['drop', 'jump', 'double'].includes(f.type) && s > f.s0 - 5 && s < f.s1 + 12)) return false;
+    if (this.deck(s) > .02 || this.zones.some((z) => s > z.s0 - 6 && s < z.s1 + 4) || (this.samp(this.edgeM, s) > .05 && q === this.edge.side) || this.samp(this.bridgeM, s) > .05 || this.features.some((f) => ['drop', 'jump', 'double', 'slab', 'boulders'].includes(f.type) && s > f.s0 - 5 && s < f.s1 + 12)) return false;
     const p = this.at(s, q * (this.width(s) + out + .2)), n = this.nearest(p.x, p.z); return Math.abs(n.d) > this.width(n.s) + .8 && this.free(p.x, p.z, s, 1);
   }
   _rootBeads() { // every root as a row of round beads for the tyres to roll over
@@ -297,25 +395,53 @@ export class Track {
     const lim = this.width(s) - .35; let best = 0, low = 1e9; for (let d = -lim; d <= lim; d += .15) { let c = Math.abs(d) * .12; for (const q of near) c += Math.max(0, .55 - Math.abs(d - q)); if (c < low) { low = c; best = d; } } return best;
   }
 
+  /** where a good rider aims on open trail: up on the bank in the turns of a downhill, otherwise off the long roots */
+  lane(s) { const b = this.fast ? this.samp(this.berm, s) : 0; return Math.abs(b) > .15 ? -b * this.width(s) * .28 : this.dodge(s); }
   /** The clean line through a rock garden (also what rivals aim for). */
-  line(s) { return this.width(s) * .42 * Math.sin(s * .15 + 1); }
+  line(s) {
+    const g = this.among(s); if (g) { const x = this.delta(this.wrap(s), g.s0); return 1.7 * (1 - this.airy(s)) * (1 - this.tight(s)) * Math.sin(x * .1) * smooth(x / 10) * smooth((g.s1 - g.s0 - x) / 10); }
+    return this.fast ? this.width(s) * .26 * Math.sin(s * .1 + 1) : this.width(s) * .42 * Math.sin(s * .15 + 1);
+  }
+  /** 0 to 1: how close s is to a gap or a jump among the trees. The clean line runs straight down the middle there, and the trunks stand further back. */
+  airy(s) { let m = 0; for (const f of this.features) if (f.type === 'double' || f.type === 'jump') { const x = this.delta(s, f.s0); if (x > -14 && x < f.s1 - f.s0 + 12) m = Math.max(m, smooth((x + 14) / 9) * smooth((f.s1 - f.s0 + 12 - x) / 9)); } return m; }
+  /** 0 to 1: how much the trail turns around here. In the turns between trees the clean line keeps to the middle and the gap is wider, as nobody weaves through a corner. */
+  tight(s) { let m = 0; for (let x = -12; x <= 12; x += 4) m += Math.abs(this.samp(this.k, this.wrap(s + x))) / 7; return smooth((m - .02) / .025); }
+  /** the glade or boulder maze at s: things stand in the trail there, and one clean line winds between them */
+  among(s) { return this.inFeature('glade', s) || this.inFeature('boulders', s); }
+  /** Glades: a wide, steep piece of trail with trees standing in it. A gap runs through them on the clean line; everything else is up to the rider. */
+  _glades() {
+    const r = makeRng(29), q8 = makeRng(47); this.trunks = []; this.bigs = [];
+    for (const f of this.features) if (f.type === 'boulders') { let q = 1; for (let s = f.s0 + 3; s < f.s1 - 1; s += 5.6 + q8() * 1.4, q = -q) { // big rocks left and right in turn, as tall as the rider
+      const big = .85 + q8() * .5, gap = this.width(s) + .4 - this.line(s) * q, d = this.line(s) + q * (big + 1.7 + q8() * Math.max(0, gap - big - 1.7)); this.bigs.push({ s, d, r: big, h: big * (1.15 + q8() * .5), rot: q8() * 6.28 }); }
+    } else if (f.type === 'slab') for (const [x, big] of [[-.5, 1.25], [-3.4, 1.5], [-6.6, 1.05]]) { const s = f.crest + x; this.bigs.push({ s, d: -f.safe * (this.width(s) + big * .8), r: big, h: big * 1.5 + f.h * .25, rot: q8() * 6.28 }); } // the rest of the outcrop it belongs to
+    const e = makeRng(53); for (const f of this.features) if (f.type === 'narrow' && !f.open) { const woods = this.forest.some(([a, b]) => f.s0 > a && f.s1 < b); let q = e() < .5 ? 1 : -1; for (let s = f.s0 + 1.5; s < f.s1 - .5; s += 2.6 + e() * 1.2, q = -q) { // gateposts nobody put there
+      const tree = woods && e() < .7, big = .42 + e() * .2, d = q * (this.width(s) + .6 + (tree ? .42 : big + .25) + e() * .3); if (tree) this.trunks.push({ s, d, h: .95 + e() * .4, k: e(), rad: .42 }); else this.bigs.push({ s, d, r: big, h: big * (1.2 + e() * .5), rot: e() * 6.28 }); } }
+    for (const f of this.features) if (f.type === 'glade') for (let s = f.s0 + 8; s < f.s1 - 5; s += 8.5 + r() * 3) for (const q of r() < .5 ? [1, -1] : [-1, 1]) for (let n = 0; n < 12; n++) {
+      const at = s + r() * 3, lim = this.width(at) - .7, d = q * r() * lim; if (Math.abs(d - this.line(at)) < FLOW.trunk + Math.max(1.6 * this.airy(at), 1.1 * this.tight(at)) || this.trunks.some((o) => Math.abs(o.s - at) < 5 && Math.abs(o.d - d) < 2.3)) continue;
+      this.trunks.push({ s: at, d, h: .95 + r() * .45, k: r(), rad: .42 }); break;
+    }
+  }
 
   _obstacles() {
     const r = this.rng; this.rocks = []; this.roots = [];
     for (const f of this.features) {
-      if (f.type === 'rocks') for (let s = f.s0; s < f.s1; s += f.light ? 1.9 : .8) for (let q = 0; q < (f.light ? 1 : 3); q++) {
+      if (f.type === 'rocks' && !f.steep) for (let s = f.s0; s < f.s1; s += f.light ? 1.9 : .8) for (let q = 0; q < (f.light ? 1 : 3); q++) {
         const W = this.width(s), d = (r() * 2 - 1) * W * 1.1, big = !f.light && r() < .5, R = big ? .3 + r() * .3 : .13 + r() * .13;
-        const ss = s + r() * .8, gap = Math.abs(d - this.line(ss)) - R; if (gap < (big ? .42 : .15)) continue;
+        const ss = s + r() * .8, gap = Math.abs(d - this.line(ss)) - R; if (gap < (this.fast ? (big ? FLOW.rock : .4) : big ? .42 : .15)) continue;
         this.rocks.push({ s: ss, d, r: R, h: R * (.3 + r() * .3), rot: r() * 6, ...this.at(ss, d) });
       }
-      if (f.type === 'roots') for (let s = f.s0; s < f.s1; s += 1.1 + r() * 1.5) r(), r(), r(), r(); // roots have their own dice now; this keeps every rock where it has always been
+      if (f.type === 'roots') for (let [s, e] = f.dice || [f.s0, f.s1]; s < e; s += 1.1 + r() * 1.5) r(), r(), r(), r(); // roots have their own dice now; this keeps every rock where it has always been
     }
     // sharp shards standing among the rounded rocks, always clear of the clean line (own dice, so nothing else on the course moves)
-    const q = makeRng(77); for (const f of this.features) if (f.type === 'rocks' && !f.light) for (let s = f.s0 + 1; s < f.s1; s += 1.1 + q() * .9) {
+    const q = makeRng(77); for (const f of this.features) if (f.type === 'rocks' && !f.light && !f.steep) for (let s = f.s0 + 1; s < f.s1; s += 1.1 + q() * .9) {
       const W = this.width(s), R = .17 + q() * .1, d = (q() * 2 - 1) * (W - .15), h = R * (.75 + q() * .3), rot = q() * 6, p = this.at(s, d);
-      if (Math.abs(d - this.line(s)) < R + .42 || this.rocks.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.r + R) * .8)) continue; this.rocks.push({ s, d, r: R, h, rot, sharp: true, ...p });
+      if (Math.abs(d - this.line(s)) < R + (this.fast ? FLOW.rock : .42) || this.rocks.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.r + R) * .8)) continue; this.rocks.push({ s, d, r: R, h, rot, sharp: true, ...p });
     }
-    this._rootGardens(); this._longRoots(); this._chop();
+    const g = makeRng(91); for (const f of this.pitch) for (let s = f.s0; s < f.s1; s += .75) for (let i = 0; i < 4; i++) { // the steep ones: bigger blocks, packed closer, with one way down between them
+      const W = this.width(s), d = (g() * 2 - 1) * W * 1.1, big = g() < .6, R = big ? .34 + g() * .32 : .14 + g() * .14, h = R * (.38 + g() * .3), ss = s + g() * .75, rot = g() * 6, sharp = !big && g() < .2; if (Math.abs(d - this.line(ss)) - R < (this.fast ? FLOW.rock : big || sharp ? .42 : .2)) continue;
+      const p = this.at(ss, d); if (this.rocks.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.r + R) * .7)) continue; this.rocks.push({ s: ss, d, r: R, h, rot, ...(sharp ? { sharp } : {}), ...p });
+    }
+    this._glades(); this._rootGardens(); this._longRoots(); this._chop(); this._bendRuts();
     this.rockB = new Map(); this.rootB = new Map();
     const put = (m, o) => { const k = Math.floor(o.s / 4); if (!m.has(k)) m.set(k, []); m.get(k).push(o); };
     this.rocks.forEach((o) => put(this.rockB, o)); this.roots.forEach((o) => put(this.rootB, o));
@@ -347,22 +473,24 @@ export class Track {
   _trees() {
     const r = this.rng, g = this.grid; this.trees = []; this.treeB = new Map();
     const clear = [...this.zones.map((z) => ({ ...this.at((z.s0 + z.s1) / 2), r: 24 })), { ...this.at(0), r: 34 }, ...(this.course.huts || []).map(([x, z]) => ({ x, z, r: 10 })), ...(this.course.lake ? [{ ...this.course.lake, r: this.course.lake.r * 1.25 }] : [])];
-    const mix = { max: 3000, base: .28, pine: .56, ...this.course.theme.trees }, fixed = clear.slice(3), open = (x, z) => fixed.every((c) => Math.hypot(x - c.x, z - c.z) > c.r);
+    const mix = { max: 3000, base: .28, pine: .56, ...this.course.theme.trees }, fixed = clear.slice(this.zones.length + 1), open = (x, z) => fixed.every((c) => Math.hypot(x - c.x, z - c.z) > c.r);
     const taken = new Set(), add = (x, z, kind, h, y) => { const t = { x, z, kind, h, rot: r() * 6.28, tint: r(), y }; if (this.rootTrees.some((q) => Math.hypot(q.x - x, q.z - z) < 1.6)) return; this.trees.push(t); const k = Math.floor(x / 5) + ',' + Math.floor(z / 5); if (!this.treeB.has(k)) this.treeB.set(k, []); this.treeB.get(k).push(t); };
-    for (const o of this.rootTrees) { const p = this.at(o.s, o.d); Object.assign(o, { x: p.x, z: p.z }); const t = { x: p.x, z: p.z, kind: 'tall', h: o.h, rot: o.k * 40 % 6.28, tint: o.k * 7 % 1, y: this.ground(p.x, p.z, o.s) }, k = Math.floor(p.x / 5) + ',' + Math.floor(p.z / 5); this.trees.push(t); if (!this.treeB.has(k)) this.treeB.set(k, []); this.treeB.get(k).push(t); }
+    for (const o of [...this.rootTrees, ...this.trunks]) { const p = this.at(o.s, o.d); Object.assign(o, { x: p.x, z: p.z }); const t = { x: p.x, z: p.z, kind: 'tall', h: o.h, rot: o.k * 40 % 6.28, tint: o.k * 7 % 1, rad: o.rad, y: this.ground(p.x, p.z, o.s) }, k = Math.floor(p.x / 5) + ',' + Math.floor(p.z / 5); this.trees.push(t); if (!this.treeB.has(k)) this.treeB.set(k, []); this.treeB.get(k).push(t); }
+    for (const o of this.bigs) { const p = this.at(o.s, o.d); Object.assign(o, { x: p.x, z: p.z, y: this.ground(p.x, p.z, o.s) }); this.addSolid(o.x, o.z, o.r + .25, 'boulder'); }
+    if (this.canyon) { const f = this.canyon, W = this.width(f.s0 + f.up); for (const x of [.45, f.top - .45]) for (let d = -W - 3; d < W - CANYON.ledge; d += .8) { const p = this.at(f.s0 + f.up + x, d); this.addSolid(p.x, p.z, .95, 'canyon wall'); } } // so whoever falls in stays in
     // trees right beside the trail: dense along the singletrack, scattered elsewhere
     for (let s = 45; s < this.L - 40; s += .8) for (const sd of [-1, 1]) {
       const deep = this.forest.some(([a, b]) => s > a && s < b), busy = this.features.some((f) => (!deep && ['jump', 'double', 'drop', 'bridge', 'rocks'].includes(f.type) && s > f.s0 - 6 && s < f.s1 + 12) || Math.abs(s - f.s0 + 5) < 2.2);
       if (busy || this.zones.some((z) => s > z.s0 - 12 && s < z.s1 + 6) || r() > (deep ? .62 : .1) || (this.samp(this.edgeM, s) > .3 && sd === this.edge.side)) continue;
-      if (this.deck(s) > .1) continue; const W = this.width(s), out = .75 + r() * r() * (deep ? 6 : 9), p = this.at(s, sd * (W + out)), q = this.nearest(p.x, p.z); if (Math.abs(q.d) < this.width(q.s) + .7 || !open(p.x, p.z)) continue;
+      if (this.deck(s) > .1 || (this.canyon && this.over(s + 3) != null) || this.over(s - 3) != null) continue; const W = this.width(s), out = (this.fast && !deep ? 2.2 : this.fast ? FLOW.back : .75) + r() * r() * (deep ? 6 : 9), p = this.at(s, sd * (W + out)), q = this.nearest(p.x, p.z); if (this.bigs.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + .6)) continue; if (Math.abs(q.d) < this.width(q.s) + .7 || !open(p.x, p.z)) continue;
       const cell = Math.round(p.x / 1.3) + ';' + Math.round(p.z / 1.3); if (taken.has(cell)) continue; taken.add(cell);
       add(p.x, p.z, out < 2.6 ? 'tall' : r() < .6 ? 'pine' : 'tall', .75 + r() * .6, this.ground(p.x, p.z, q.s));
     }
-    for (let n = 0; n < (this.course.real ? 40000 : 14000) && this.trees.length < mix.max; n++) {
+    for (let n = 0; n < (this.course.real || this.course.fine ? 40000 : 14000) && this.trees.length < mix.max; n++) {
       const x = g.x0 + 20 + r() * (g.nx * CELL - 40), z = g.z0 + 20 + r() * (g.nz * CELL - 40);
-      const dg = this.distGrid(x, z); if (dg < 2.5 || (this.course.real && dg > 70 && r() > .3)) continue;
-      const forest = noise(x / 45 + 3, z / 45 + 7) + (dg > 60 ? .35 : 0) + (z < -60 && !this.course.real ? .3 : 0); if ((mix.where && r() > mix.where(x, z)) || (this.course.river && Math.abs(z - this.course.river.z) < 24)) continue; if (r() > mix.base + forest * (mix.base < .2 ? .5 : .9)) continue;
-      if (dg < 14) { const p = this.nearest(x, z); if (Math.abs(p.d) < this.width(p.s) + 2.4) continue; }
+      const dg = this.distGrid(x, z); if (dg < 2.5 || ((this.course.real || this.course.fine) && dg > 70 && r() > .3)) continue;
+      const forest = noise(x / 45 + 3, z / 45 + 7) + (dg > 60 ? .35 : 0) + (z < -60 && !this.course.real && !this.course.fine ? .3 : 0); if ((mix.where && r() > mix.where(x, z)) || (this.course.river && Math.abs(z - this.course.river.z) < 24)) continue; if (r() > mix.base + forest * (mix.base < .2 ? .5 : .9)) continue;
+      if (dg < (this.canyon ? 44 : 14)) { const p = this.nearest(x, z); if (this.over(p.s) != null) continue; if (Math.abs(p.d) < this.width(p.s) + 2.4) continue; }
       if (clear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
       const cell = Math.round(x / 2.6) + ',' + Math.round(z / 2.6); if (taken.has(cell)) continue; taken.add(cell);
       const kind = r() < mix.pine + noise(x / 30, z / 30) * .45 ? 'pine' : 'leaf';
@@ -380,10 +508,10 @@ export class Track {
   _limits() {
     const N = this.N, v = new Float64Array(N);
     for (let i = 0; i < N; i++) {
-      const s = i * this.ds; v[i] = Math.min(15, Math.sqrt((6.6 * (1 - .42 * smooth((Math.abs(this.k[i]) - .07) / .08)) + (this.course.real ? 3 : 6) * Math.abs(this.berm[i])) / Math.max(Math.abs(this.k[i]), .01)));
-      const cap = { rocks: 6.2, roots: 7.5, ruts: 8, drop: 8.5, steps: 7, camber: 6.5, bridge: 7.5, mud: 9, jump: 10, double: 10.5, rollers: 7.5 };
-      for (const c of this.chop) if (s > c.s0 - 1 && s < c.s1) v[i] = Math.min(v[i], c.brake ? 8.5 : 8);
-      for (const f of this.features) if (cap[f.type] && s > f.s0 - 2 && s < f.s1) v[i] = Math.min(v[i], cap[f.type]);
+      const s = i * this.ds; v[i] = Math.min(this.inFeature('glade', s) ? 11 + this.airy(s) : this.inFeature('boulders', s) ? 9.5 : this.fast ? 18 : 15, Math.sqrt((6.6 * (1 - .42 * smooth((Math.abs(this.k[i]) - .07) / .08)) + (this.fast ? 3.4 : this.course.real ? 3 : 6) * Math.abs(this.berm[i])) / Math.max(Math.abs(this.k[i]), .01)));
+      const cap = { rocks: 6.2, roots: 7.5, ruts: 8, drop: 8.5, steps: 7, camber: 6.5, bridge: 7.5, mud: 9, jump: 10, double: 10.5, rollers: this.course.kind ? 11.5 : 7.5, slab: 6, narrow: this.course.kind ? 9 : 7, ...(this.fast ? { rocks: 10, roots: 10, ruts: 10.5, drop: 10, steps: 9, mud: 11, jump: 12.5, double: 12.5, slab: 8, narrow: 11 } : {}) };
+      for (const c of this.chop) if (s > c.s0 - 1 && s < c.s1) v[i] = Math.min(v[i], this.fast ? 12 : c.brake ? 8.5 : 8);
+      for (const f of this.features) if (cap[f.type] && !f.loam && s > f.s0 - 2 && s < f.s1) v[i] = Math.min(v[i], f.deep ? 15 : f.wide ? 12.5 : f.steep ? (this.fast ? 9 : 5.8) : cap[f.type]);
     }
     for (let n = 0; n < 2; n++) for (let i = N - 1; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[(i + 1) % N] ** 2 + 2 * 3.4 * this.ds));
     this.vlim = v;

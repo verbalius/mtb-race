@@ -1,4 +1,5 @@
 import { clamp, lerp } from './track.js';
+import { TIPS, HOLD, tipsOn, tipAt } from './tips.js';
 import { mendTime, HEART, GEARS } from './physics.js';
 const PW = 230; // width of the elevation graph beside the map
 const $ = (id) => document.getElementById(id);
@@ -9,30 +10,35 @@ export function caps(el, text) { if (!text.includes('[')) { el.textContent = tex
 
 export class Hud {
   constructor(track) {
-    this.t = track; this.msgs = []; this.cache = {};
+    this.t = track; this.msgs = []; this.cache = {}; this.tips = track.course.tips ? tipsOn(track) : [];
     const N = track.N, X = track.px, Z = track.pz, x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z), dpr = Math.min(devicePixelRatio || 1, 2);
     const setup = (id, w, h) => { const c = $(id); c.width = w * dpr; c.height = h * dpr; c.style.width = w + 'px'; c.style.height = h + 'px'; const g = c.getContext('2d'); g.scale(dpr, dpr); return g; };
     this.map = setup('map', 190, 190); this.prof = setup('profile', PW, 64); const k = Math.min(170 / (x1 - x0), 150 / (z1 - z0));
     this.pt = (x, z) => [95 + (x - (x0 + x1) / 2) * k, 85 + (z - (z0 + z1) / 2) * k];
-    this.path = new Path2D(); for (let i = 0; i <= N; i += 4) { const p = this.pt(X[i % N], Z[i % N]); i ? this.path.lineTo(...p) : this.path.moveTo(...p); } this.path.closePath();
+    this.path = new Path2D(); const end = track.run ? Math.round(track.span / track.ds) : N; for (let i = 0; i <= end; i += 4) { const p = this.pt(X[i % N], Z[i % N]); i ? this.path.lineTo(...p) : this.path.moveTo(...p); } if (!track.run) this.path.closePath();
     // the trail line, coloured by gradient; drawn once and reused
     this.base = document.createElement('canvas'); this.base.width = 190 * dpr; this.base.height = 190 * dpr; const b = this.base.getContext('2d'); b.scale(dpr, dpr); b.lineJoin = b.lineCap = 'round';
     b.strokeStyle = 'rgba(20,34,34,.55)'; b.lineWidth = 8; b.stroke(this.path); b.lineWidth = 4;
     const flat = [255, 248, 234], up = [214, 48, 36], mid = [245, 160, 40], down = [52, 120, 235], mix = (a, c, t) => `rgb(${a.map((v, i) => Math.round(lerp(v, c[i], t)))})`;
     const tint = (g) => g > .02 ? (g < .08 ? mix(flat, mid, (g - .02) / .06) : mix(mid, up, clamp((g - .08) / .08, 0, 1))) : g < -.02 ? mix(flat, down, clamp((-g - .02) / .1, 0, 1)) : mix(flat, flat, 0);
-    for (let i = 0; i < N; i += 4) { const s = i * track.ds, g = (track.samp(track.py, s + 8) - track.samp(track.py, s - 4)) / 12; b.strokeStyle = tint(g); b.beginPath(); b.moveTo(...this.pt(X[i], Z[i])); b.lineTo(...this.pt(X[(i + 4) % N], Z[(i + 4) % N])); b.stroke(); }
+    for (let i = 0; i < end; i += 4) { const s = i * track.ds, g = (track.samp(track.py, s + 8) - track.samp(track.py, s - 4)) / 12; b.strokeStyle = tint(g); b.beginPath(); b.moveTo(...this.pt(X[i], Z[i])); b.lineTo(...this.pt(X[(i + 4) % N], Z[(i + 4) % N])); b.stroke(); }
     const key = b.createLinearGradient(62, 0, 128, 0); [-.12, -.06, 0, .08, .16].forEach((g, i) => key.addColorStop(i / 4, tint(g))); b.fillStyle = 'rgba(20,34,34,.55)'; b.fillRect(60, 176, 70, 9); b.fillStyle = key; b.fillRect(62, 178, 66, 5);
     b.font = '500 12px "Avenir Next","Segoe UI",sans-serif'; b.fillStyle = '#fff8ea'; b.shadowColor = 'rgba(20,34,34,.8)'; b.shadowBlur = 3; b.textBaseline = 'middle'; b.textAlign = 'right'; b.fillText('down', 55, 180); b.textAlign = 'left'; b.fillText('up', 135, 180);
-    const lo = Math.min(...track.py), hi = Math.max(...track.py); this.py = (s) => 54 - ((track.samp(track.py, s) - lo) / (hi - lo)) * 38; this.area = new Path2D(); this.area.moveTo(0, 64); for (let x = 0; x <= PW; x += 3) this.area.lineTo(x, this.py(Math.min((x / PW) * track.L, track.L - .01))); this.area.lineTo(PW, 64);
+    const lo = Math.min(...track.py), hi = Math.max(...track.py); this.py = (s) => 54 - ((track.samp(track.py, s) - lo) / (hi - lo)) * 38; this.area = new Path2D(); this.area.moveTo(0, 64); for (let x = 0; x <= PW; x += 3) this.area.lineTo(x, this.py(Math.min((x / PW) * track.span, track.L - .01))); this.area.lineTo(PW, 64);
     $('cogs').innerHTML = Array.from({ length: 12 }, () => '<i></i>').join('');
   }
   txt(id, v) { if (this.cache[id] !== v) { this.cache[id] = v; caps($(id), v); } }
   bar(id, v, warn) { const k = Math.round(v * 2) / 2; if (this.cache[id] !== k) { this.cache[id] = k; $(id).style.transform = `scaleX(${k / 100})`; $(id).parentElement.classList.toggle('low', k < warn); } }
   say(text, big = false, t = 2.4) { this.msg = { text, big, t }; const e = $('msg'); caps(e, text); e.className = 'on' + (big ? ' big' : ''); }
+  /** practice: what to do about the obstacle ahead. `o` is the menu options, or null for no tips */
+  coach(dt, r, o) {
+    this.tipT = (this.tipT || 0) + dt; const t = o && r.state !== 'service' && !r.finished ? tipAt(this.tips, r.dist < 0 ? 0 : r.s) : null, text = t ? TIPS[t.key](o) : '';
+    if (text === this.tipText || (o && this.tipText && !r.finished && this.tipT < HOLD)) return; this.tipText = text; this.tipT = 0; if (text) caps($('tip'), text); $('tip').className = text ? 'on' : '';
+  }
   update(dt, r, race, cam) {
     if (this.msg && (this.msg.t -= dt) < 0) { $('msg').className = ''; this.msg = null; }
-    const { place, field, gap } = race; this.txt('pos', String(place)); this.txt('field', '/' + field); this.txt('lapno', `lap ${Math.min(r.lap + 1, r.laps)}/${r.laps}`); this.txt('clock', fmt(r.time)); this.txt('gap', gap); this.txt('weather', race.weather);
-    this.bar('energy', r.energy, 0); this.bar('stamina', r.stamina, Math.min(22, r.energy * .6)); this.bar('water', r.water, 25); this.txt('speed', String(Math.round(r.v * 3.6))); this.txt('gear', String(r.gear + 1));
+    const { place, field, gap } = race; this.txt('pos', String(place)); this.txt('field', '/' + field); this.txt('lapno', this.t.run ? `${Math.round(Math.max(0, this.t.run - Math.max(0, r.dist)))} m to go` : `lap ${Math.min(r.lap + 1, r.laps)}/${r.laps}`); this.txt('clock', fmt(r.time)); this.txt('gap', gap); this.txt('weather', race.weather);
+    this.bar('energy', r.energy, 0); this.bar('stamina', r.stamina, Math.min(22, r.energy * .6)); this.bar('water', r.water, 25); if (this.cache.light !== !!r.light) { this.cache.light = !!r.light; $('sup').hidden = $('waterbox').hidden = !!r.light; } this.txt('speed', String(Math.round(r.v * 3.6))); this.load(r); this.txt('gear', String(r.gear + 1));
     if (this.cache.g !== r.gear) { this.cache.g = r.gear; [...$('cogs').children].forEach((e, i) => e.classList.toggle('on', i === r.gear)); }
     this.txt('bpm', String(Math.round(r.hr))); const zone = r.bonked ? 'bonk' : r.hr >= HEART.red ? 'red' : r.hr >= 160 ? 'high' : ''; if (this.cache.hr !== zone) { this.cache.hr = zone; $('heart').className = zone; } $('hicon').style.animationDuration = (60 / r.hr).toFixed(2) + 's'; $('redline').style.transform = `scaleX(${(r.bonked ? 1 : r.redT / HEART.limit).toFixed(2)})`;
     const cad = r.cadence, hint = r.state !== 'ride' ? '' : r.squeal > .15 ? 'wet brakes' : r.sliding && r.v > 1 ? r.sliding + ' tyre sliding' : r.endo > .3 ? 'easy on the front brake' : r.easing > .35 ? 'braking for you' : !r.pedalling ? '' : r.spinning && r.v > .5 ? 'rear wheel slipping' : cad < 60 ? 'burning legs' + (r.gear ? ' · [Z] easier' : '') : cad > 108 ? 'heart racing' + (r.gear < 11 ? ' · [A] harder' : '') : `${Math.round(cad)} rpm`; this.txt('cadence', hint); // gear gauge: where this gear puts the legs at this speed. Middle: comfortable. Left: too easy, spinning out. Right: too hard, grinding.
@@ -42,23 +48,29 @@ export class Hud {
     // balance hugs the rider and only appears when it matters
     const B = $('balance'), show = r.state === 'ride' && r.balance < 88; B.style.opacity = show ? 1 : 0; if (show) { const v = { x: 0, y: 0 }, p = race.screen(cam); v.x = p.x; v.y = p.y; B.style.transform = `translate(${v.x}px,${v.y}px)`; B.firstElementChild.style.transform = `scaleX(${clamp(r.balance / 100, 0, 1)})`; B.classList.toggle('low', r.balance < 45); }
     // what is coming up
-    let c = '', d = '', cls = ''; if (r.state === 'run') { const z = r.nearestZone(); c = (r.flat === 'chain' ? 'chain snapped' : r.flat + ' puncture') + `: let go of [↑] to fix it here (${Math.ceil(mendTime(r) - r.mend)} s), or run to the tech zone`; d = z.back < z.ahead ? `${Math.round(z.back)} m back` : `${Math.round(z.ahead)} m`; cls = 'alert'; if (r.mending) { c = (r.flat === 'chain' ? 'joining the chain' : `plugging the ${r.flat} tyre`) + ' · [↑] to run instead'; d = Math.max(0, mendTime(r) - r.mend).toFixed(1) + ' s'; } } else if (r.state === 'service') { c = r.flat === 'chain' ? 'fitting a new chain' : `changing ${r.flat} wheel`; d = Math.max(0, 6.5 - r.stateT).toFixed(1) + ' s'; cls = 'alert'; } else if (!r.finished) { let b = 1e9, n; for (const q of this.t.callouts) { const w = this.t.wrap(q.s - r.s); if (w < b) { b = w; n = q; } } if (b < 65) { c = (race.wet > .35 && n.type === 'roots' ? 'wet ' : '') + n.label; d = Math.round(b) + ' m'; cls = n.type === 'zone' ? 'zone' : race.wet > .35 && n.type === 'roots' || ['drop', 'edge'].includes(n.type) ? 'alert' : ''; } }
-    const f = r.finished ? null : r.slowDrop(); if (f) { c = `too slow for the drop: speed up or go ${f.safe > 0 ? 'left' : 'right'}`; d = Math.max(0, Math.round(this.t.delta(f.s1, r.s))) + ' m'; cls = 'alert'; }
+    let c = '', d = '', cls = ''; if (r.state === 'run') { const z = r.nearestZone(); c = (r.flat === 'chain' ? 'chain snapped' : r.flat + ' puncture') + `: let go of [↑] to fix it here (${Math.ceil(mendTime(r) - r.mend)} s)${this.t.zones.length ? ', or run to the tech zone' : ''}`; d = !this.t.zones.length ? '' : z.back < z.ahead ? `${Math.round(z.back)} m back` : `${Math.round(z.ahead)} m`; cls = 'alert'; if (r.mending) { c = (r.flat === 'chain' ? 'joining the chain' : `plugging the ${r.flat} tyre`) + ' · [↑] to run instead'; d = Math.max(0, mendTime(r) - r.mend).toFixed(1) + ' s'; } } else if (r.state === 'service') { c = r.flat === 'chain' ? 'fitting a new chain' : `changing ${r.flat} wheel`; d = Math.max(0, 6.5 - r.stateT).toFixed(1) + ' s'; cls = 'alert'; } else if (!r.finished) { let b = 1e9, n; for (const q of this.t.callouts) { const w = this.t.wrap(q.s - r.s); if (w < b) { b = w; n = q; } } if (b < 65) { c = (race.wet > .35 && n.type === 'roots' ? 'wet ' : '') + n.label; d = Math.round(b) + ' m'; cls = n.type === 'zone' ? 'zone' : race.wet > .35 && n.type === 'roots' || ['drop', 'edge'].includes(n.type) ? 'alert' : ''; } }
+    const f = r.finished || r.evac ? null : r.slowDrop(), q = !r.finished && r.tooSlow(); if (q) { c = 'too slow for the canyon: take the ledge on the left'; d = Math.max(0, Math.round(this.t.delta(q.s0 + q.up, r.s))) + ' m'; cls = 'alert'; } else if (f) { c = `too slow for the drop: speed up or go ${f.safe > 0 ? 'left' : 'right'}`; d = Math.max(0, Math.round(this.t.delta(f.s1, r.s))) + ' m'; cls = 'alert'; }
+    if (r.evac) c = d = cls = '';
     this.txt('note', c); this.txt('noted', d); if (this.cache.cls !== cls + !!c) { this.cache.cls = cls + !!c; $('callout').className = cls + (r.state === 'run' ? ' long' : '') + (c ? ' on' : ''); }
     this.draw(r, race);
+  }
+  /** g-force: the load right now, and the worst of the last couple of seconds. The bar is full at 12 g. */
+  load(r) {
+    const g = r.g ?? 1, top = r.gPeak || 0; this.txt('gnow', g.toFixed(1)); this.txt('gpk', top > 1.8 ? `peak ${top.toFixed(1)}` : ''); $('gbar').style.transform = `scaleX(${clamp(g / 12, 0, 1).toFixed(3)})`;
+    const k = top > 8 ? 'bad' : top > 4 ? 'hard' : ''; if (this.cache.gk !== k) { this.cache.gk = k; $('gbox').className = k; }
   }
   /** the few things worth reading when nobody is riding */
   watch(dt, r, race, time, laps) {
     if (this.msg && (this.msg.t -= dt) < 0) { $('msg').className = ''; this.msg = null; }
-    const done = r.finishTime != null; this.txt('pos', String(race.place)); this.txt('field', '/' + race.field); this.txt('lapno', done ? 'finished' : `lap ${clamp(Math.floor(r.dist / this.t.L) + 1, 1, laps)}/${laps}`); this.txt('clock', fmt(done ? r.finishTime : time)); this.txt('gap', race.gap); this.txt('weather', race.weather); this.txt('speed', String(Math.round(r.v * 3.6)));
+    const done = r.finishTime != null; this.txt('pos', String(race.place)); this.txt('field', '/' + race.field); this.txt('lapno', done ? 'finished' : this.t.run ? `${Math.round(Math.max(0, this.t.run - r.dist))} m to go` : `lap ${clamp(Math.floor(r.dist / this.t.L) + 1, 1, laps)}/${laps}`); this.txt('clock', fmt(done ? r.finishTime : time)); this.txt('gap', race.gap); this.txt('weather', race.weather); this.txt('speed', String(Math.round(r.v * 3.6)));
     this.txt('wname', r.name); if (this.cache.wc !== r.color) { this.cache.wc = r.color; $('wdot').style.background = r.color; } this.txt('wdoing', r.state === 'crash' ? 'down' : r.sprinting ? 'sprinting' : r.tired ? 'out of breath' : r.pedalling ? 'pedalling' : r.braking ? 'braking' : 'coasting');
     if ($('balance').style.opacity !== '0') $('balance').style.opacity = 0; if (this.cache.cls !== 'watch') { this.cache.cls = 'watch'; $('callout').className = ''; } this.draw(r, race);
   }
   draw(r, race) {
-    if ((this.n = (this.n || 0) + 1) % 3) return; const g = this.map, T = this.t, dot = (g, x, y, c, q) => { g.beginPath(); g.arc(x, y, q, 0, 7); g.fillStyle = c; g.fill(); };
+    if ((this.n = (this.n || 0) + 1) % 3) return; const g = this.map, T = this.t, at = (s) => (s > T.span ? (s > T.L - 20 ? 0 : PW) : (s / T.span) * PW), dot = (g, x, y, c, q) => { g.beginPath(); g.arc(x, y, q, 0, 7); g.fillStyle = c; g.fill(); };
     g.clearRect(0, 0, 190, 190); g.drawImage(this.base, 0, 0, 190, 190);
     for (const z of T.zones) { const p = T.at((z.s0 + z.s1) / 2); const [x, y] = this.pt(p.x, p.z); g.fillStyle = '#1d2c2b'; g.fillRect(x - 6, y - 6, 12, 12); g.fillStyle = '#fff8ea'; g.fillRect(x - 4, y - 1.4, 8, 2.8); g.fillRect(x - 1.4, y - 4, 2.8, 8); } for (const o of race.rivals) dot(g, ...this.pt(o.x, o.z), o.color, 3); const m = this.pt(r.x, r.z); dot(g, ...m, '#fff8ea', 6); dot(g, ...m, r.color || '#dc4a38', 4.2);
-    const p = this.prof; p.clearRect(0, 0, PW, 64); p.fillStyle = 'rgba(255,248,234,.3)'; p.fill(this.area); const x = (r.s / T.L) * PW; p.save(); p.beginPath(); p.rect(0, 0, x, 64); p.clip(); p.fillStyle = 'rgba(255,248,234,.8)'; p.fill(this.area); p.restore();
-    for (const z of T.zones) { p.fillStyle = '#4fb6d8'; p.fillRect((z.s0 / T.L) * PW, 58, Math.max(5, ((z.s1 - z.s0) / T.L) * PW), 6); } for (const o of race.rivals) dot(p, (o.s / T.L) * PW, this.py(o.s) - 3, o.color, 2.5); dot(p, x, this.py(r.s) - 4, r.color || '#dc4a38', 5);
+    const p = this.prof; p.clearRect(0, 0, PW, 64); p.fillStyle = 'rgba(255,248,234,.3)'; p.fill(this.area); const x = at(r.s); p.save(); p.beginPath(); p.rect(0, 0, x, 64); p.clip(); p.fillStyle = 'rgba(255,248,234,.8)'; p.fill(this.area); p.restore();
+    for (const z of T.zones) { p.fillStyle = '#4fb6d8'; p.fillRect((z.s0 / T.L) * PW, 58, Math.max(5, ((z.s1 - z.s0) / T.L) * PW), 6); } for (const o of race.rivals) dot(p, at(o.s), this.py(o.s) - 3, o.color, 2.5); dot(p, x, this.py(r.s) - 4, r.color || '#dc4a38', 5);
   }
 }

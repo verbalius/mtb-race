@@ -1,10 +1,14 @@
+import { GATE, lineup, named } from '../src/remote.js';
+import { TIPS, tipsOn, tipAt } from '../src/tips.js';
+import * as THREE from 'three';
+import { LAID, LooseBike, Ragdoll } from '../src/ragdoll.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Track, makeRng, clamp } from '../src/track.js';
+import { Track, makeRng, clamp, CANYON } from '../src/track.js';
 import { COURSES } from '../src/courses.js';
-import { makeSetup, GEO } from '../src/setup.js';
+import { makeSetup, bikeFor, GEO, BUILDS, DEFAULT, takeRig, stowRig } from '../src/setup.js';
 import { LINES } from '../src/lines.js';
-import { JOY, mendTime, celebrate, rub, shelter, Rider, Rival, autopilot, contact, DT, TIMES, FRAME } from '../src/physics.js';
+import { EVAC, JOY, mendTime, celebrate, rub, shelter, Rider, Rival, autopilot, contact, DT, TIMES, FRAME } from '../src/physics.js';
 
 const T = new Track(), DRY = { wet: 0, heat: 1 }, WET = { wet: 1, heat: 1 };
 const at = (s, v, o = {}) => { const r = new Rider(T, { s, rng: makeRng(1), laps: 1, ...o }); r.v = v; return r; };
@@ -116,7 +120,7 @@ test('front and rear pressure act on their own wheel', () => {
 for (const [id, c] of Object.entries(COURSES)) if (id !== 'loam') {
   const V = new Track(c), on = (s, v, o = {}) => { const r = new Rider(V, { s, rng: makeRng(1), laps: 1, ...o }); r.v = v; return r; };
   test(`${id}: careful laps, dry and wet, and rivals finish`, () => {
-    for (const [env, pace, max] of [[DRY, .92, 0], [WET, .85, 1]]) { const r = on(0, 0); run(r, 400, (q) => autopilot(q, env, pace), env, (q) => q.finished); console.log(`   ${id} ${env.wet ? 'wet' : 'dry'} ${r.time.toFixed(0)} s, crashes ${r.crashes}, punctures ${r.punctures}`); assert.ok(r.finished); assert.ok(r.crashes <= max); assert.ok(r.time > 120 && r.time < 320); }
+    for (const [env, pace, max] of [[DRY, .92, 0], [WET, .85, 1]]) { const r = on(0, 0); run(r, 400, (q) => autopilot(q, env, pace), env, (q) => q.finished); console.log(`   ${id} ${env.wet ? 'wet' : 'dry'} ${r.time.toFixed(0)} s, crashes ${r.crashes}, punctures ${r.punctures}`); assert.ok(r.finished); assert.ok(r.crashes <= max); const [lo, hi] = c.kind === 'down' ? [60, c.real ? 200 : 170] : c.finish ? [35, 100] : c.practice ? [70, 180] : [120, 320]; assert.ok(r.time > lo && r.time < hi); }
     const o = [.8, 1, 1.15].map((skill, i) => new Rival(V, { s: -3 * i, d: 0, skill, rng: () => .9 })); let t = 0; while (o.some((r) => r.finishTime == null) && t < 400) { t += DT; o.forEach((r) => r.step(DT, DRY, t, 1, o)); } assert.ok(o.every((r) => r.finishTime < 320));
   });
   test(`${id}: loop never crowds itself and features do not overlap the feed zones`, () => {
@@ -130,20 +134,34 @@ for (const [id, c] of Object.entries(COURSES)) if (id !== 'loam') {
       const q = new Rider(V, { rng: () => .9 }); q.s = V.wrap(f.over - 3); q.dist = q.s; q.reset(); q.grace = 0; q.v = 6; for (let i = 0; i < 1.2 / DT; i++) { q.step(DT, { pedal: true, steer: 1 }, DRY); if (V.deck(q.s) > .5 && !q.air) assert.ok(q.y > V.surf(q.s, 0) - .6, 'fell off the bridge'); }
     }
     for (const z of V.zones) for (const f of V.features) if (f.type !== 'berms') assert.ok(f.s1 < z.s0 || f.s0 > z.s1, f.label);
-    assert.equal(new Set(V.items.map((i) => i.zone)).size, 2);
+    assert.equal(new Set(V.items.map((i) => i.zone)).size, c.finish ? 0 : 2);
   });
   test(`${id}: every drop has a safe side and a costly one`, () => {
-    for (const f of V.features.filter((q) => q.type === 'drop')) { const go = (side, v) => { const d = side * f.safe * 1.4, r = on(f.s1 - 5, v, { d }); let low = 100; const log = run(r, 8, (q) => { low = Math.min(low, q.balance); const g = V.at(q.s + 2 + q.v * .4, d), e = Math.atan2(Math.sin(Math.atan2(g.x - q.x, g.z - q.z) - q.yaw), Math.cos(Math.atan2(g.x - q.x, g.z - q.z) - q.yaw)); return { steer: Math.max(-1, Math.min(1, e * 3)), pedal: q.v < v, brake: q.v > v + .5 }; }, DRY, (q) => V.delta(q.s, f.s1) > 9 || q.state === 'crash'); return { low, crash: has(log, 'crash') }; };
+    for (const f of V.features.filter((q) => q.type === 'drop')) { const go = (side, v) => { const d = side * f.safe * (V.fast && side > 0 ? 1.95 : 1.4), r = on(f.s1 - 5, v, { d }); let low = 100; const log = run(r, 8, (q) => { low = Math.min(low, q.balance); const g = V.at(q.s + 2 + q.v * .4, d), e = Math.atan2(Math.sin(Math.atan2(g.x - q.x, g.z - q.z) - q.yaw), Math.cos(Math.atan2(g.x - q.x, g.z - q.z) - q.yaw)); return { steer: Math.max(-1, Math.min(1, e * 3)), pedal: q.v < v, brake: q.v > v + .5 }; }, DRY, (q) => V.delta(q.s, f.s1) > 9 || q.state === 'crash'); return { low, crash: has(log, 'crash') }; };
       const safe = go(1, 6), sheer = go(-1, 6), slow = go(-1, 2.5); const m = `${f.label} ${JSON.stringify([safe, sheer, slow])}`; assert.ok(!safe.crash && safe.low > 85, m); assert.ok(!sheer.crash && sheer.low < safe.low - 8, m); assert.ok(slow.crash, m); for (const v of [1.5, 3.5]) assert.ok(!go(1, v).crash, `${m} ramp at ${v}`); }
   });
   test(`${id}: no dead ends, even tired, on slicks, in the wet`, () => {
-    for (let s = 2; s < V.L; s += 5) { const r = on(s, 0, { setup: { bike: 'full', front: 'slick', rear: 'slick', barF: 2.4, barR: 2.4 } }); r.gear = 0; r.energy = 5; run(r, 7, (q) => ({ steer: autopilot(q, WET).steer, pedal: true }), WET); assert.ok(Math.abs(r.dist - s) > 3 || r.crashes, `stuck at ${s} m`); }
+    for (let s = 2; s < (V.run || V.L); s += 5) { const r = on(s, 0, { setup: { bike: 'full', front: 'slick', rear: 'slick', barF: 2.4, barR: 2.4 } }); r.gear = 0; r.energy = 5; run(r, 7, (q) => ({ steer: autopilot(q, WET).steer, pedal: true }), WET); assert.ok(Math.abs(r.dist - s) > 3 || r.crashes, `stuck at ${s} m`); }
   });
   test(`${id}: both tech zones change a wheel`, () => {
     for (const z of V.zones) { const r = on(z.s0 - 12, 3); r.puncture(); run(r, 25, (q) => ({ ...autopilot(q, DRY), pedal: true, brake: false }), DRY, (q) => q.state === 'service'); assert.equal(r.state, 'service'); }
   });
 }
 
+test('the practice course is short, has every obstacle in the game and a tip for each', () => {
+  const V = new Track(COURSES.practice), all = new Set(Object.values(COURSES).flatMap((c) => c.features.map((f) => f.type)).filter((k) => !['glade', 'slab', 'boulders'].includes(k))); // trees and big boulders in the trail belong to the downhills
+  assert.ok(V.L < 900, `${V.L} m`);
+  for (const t of all) assert.ok(V.features.some((f) => f.type === t), 'no ' + t);
+  assert.ok(V.features.some((f) => f.light) && V.rocks.some((o) => o.sharp) && V.flyovers.length === 1 && V.rails.length && V.chop.some((c) => c.brake) && V.chop.some((c) => !c.brake));
+  const list = tipsOn(V), seen = new Set(); for (let s = 0; s < V.L; s++) { const t = tipAt(list, s); if (t) seen.add(t.key); } assert.deepEqual([...seen].sort(), Object.keys(TIPS).sort()); for (const k of ['drop', 'rocks', 'jump', 'double', 'steps']) { const f = list.find((t) => t.key === k); assert.equal(tipAt(list, f.s0 - 8).key, k, k + ' is announced too late'); }
+  for (const [k, tip] of Object.entries(TIPS)) for (const gears of ['auto', 'manual']) for (const brakes of ['one', 'two']) { const t = tip({ gears, brakes }); assert.ok(t.length < 190, k); if (brakes === 'two') assert.ok(!t.includes('[↓]'), k); if (gears === 'auto') assert.ok(!/\[[AZ]\]/.test(t), k); }
+});
+test('4-cross ends at the bottom, for the player and for rivals, and is close racing', () => {
+  const V = new Track(COURSES.fourcross); assert.ok(V.run > 400 && V.run < 550 && V.py[0] - V.samp(V.py, V.run) > 30 && !V.zones.length); for (const f of V.features) assert.ok(f.s1 < V.run);
+  assert.equal(V.goal(1), V.run); assert.equal(V.goal(999), 999 * V.L); assert.equal(T.goal(2), 2 * T.L);
+  const r = new Rider(V, { s: GATE[0][0], d: GATE[0][1], laps: 1, rng: makeRng(1) }), log = run(r, 120, (q) => autopilot(q, DRY, .95), DRY, (q) => q.finished); assert.ok(has(log, 'finish') && !has(log, 'lap') && Math.abs(r.dist - V.run) < 1 && r.lapTimes.length === 1);
+  let n = 0; for (let seed = 1; seed <= 12; seed++) { const g = makeRng(seed), all = GATE.map(([s, d], i) => new Rival(V, { s, d, skill: 1.12 - i * .06, punch: 1, name: 'r' + i, rng: g })); let t = 0; while (all.some((q) => q.finishTime == null) && t < 150) { t += DT; all.forEach((q) => q.step(DT, DRY, t, 1, all)); rub(all, DT, t < 6); } assert.ok(t < 150); const l = all.map((q) => q.finishTime).sort((a, b) => a - b); if (seed < 4) console.log('   4-cross finish', l.map((q) => q.toFixed(1)).join(' ')); if (l[1] - l[0] < 2.5) n++; } assert.ok(n >= 6, `${n} of 12 were close`);
+});
 test('suspension types trade pedalling against rough ground', () => {
   const S = (susp, bike = 'full') => makeSetup({ susp, bike }), f = S('flex'), h = S('horst'), v = S('vpp');
   assert.ok(f.kg < h.kg && h.kg < v.kg); assert.ok(f.power * f.sprint > h.power * h.sprint && v.power * v.sprint > h.power * h.sprint); assert.ok(v.rough < h.rough && h.rough < f.rough);
@@ -170,7 +188,7 @@ test('in mud each tyre fails at its own end: slick rear spins and slides, slick 
 });
 
 test('venue courses keep the real outline', () => {
-  for (const id of Object.keys(LINES)) { const V = new Track(COURSES[id]), P = LINES[id].split(' ').map((p) => p.split(',').map(Number)); assert.ok(COURSES[id].real); for (const [x, z] of P) assert.ok(V.px.some((X, i) => Math.hypot(X - x, V.pz[i] - z) < 1.2), `${id} ${x},${z}`); }
+  for (const id of Object.keys(LINES)) if (COURSES[id].real) { const V = new Track(COURSES[id]), P = LINES[id].split(' ').map((p) => p.split(',').map(Number)); assert.ok(COURSES[id].real); const off = P.slice(0, Math.floor(COURSES[id].finish || P.length)).map(([x, z]) => V.px.reduce((m, X, i) => Math.min(m, Math.hypot(X - x, V.pz[i] - z)), 99)), most = Math.max(...off), mean = off.reduce((a, b) => a + b) / off.length; assert.ok(V.fast ? most < 9 && mean < 2 : most < 1.2, `${id} ${most} ${mean}`); } // downhills have their tightest turns opened up a little
 });
 test('rivals: a hard hit takes both down, a slow one is a shoulder scrap', () => {
   const meet = (v, rv, ds, dd, o = {}) => { const m = at(20, v), p = T.at(20 + ds, dd), r = new Rival(T, { s: 20 + ds, d: dd, skill: 1, name: 'x', rng: () => .9 }); r.v = rv; Object.assign(m, o); let log = []; for (let i = 0; i < 1.2 / DT; i++) { m.step(DT, { pedal: true, steer: o.steer ?? 0 }, DRY); r.step(DT, DRY, 9, 9, [r]); contact(m, r, DT); log.push(...m.events.splice(0)); } return { m, r, log }; };
@@ -198,9 +216,131 @@ test('geometry: the bike matches the size S4 / Large race numbers it is built fr
   const t = Math.tan(GEO.head * Math.PI / 180), top = GEO.wheel - GEO.drop + GEO.stack, atAxle = GEO.reach + (top - GEO.wheel) / t; near(atAxle + GEO.offset / Math.sin(GEO.head * Math.PI / 180), GEO.front, .003); // stack, reach, head angle and fork offset lead to the same front axle
   near(GEO.wheel / t - GEO.offset / Math.sin(GEO.head * Math.PI / 180), .1171, .002); // trail
 });
-test('whip: only in the air, straight again before a normal landing, wobbly if caught sideways', () => {
-  const r = at(20, 6); r.whip(); assert.ok(!r.whipT); r.y += 1.6; r.vy = 1.5; r.air = true; r.airT = .2; r.whip(); let most = 0; run(r, 1.2, (q) => { most = Math.max(most, Math.abs(q.whipA)); return {}; }); assert.ok(most > .9); assert.ok(Math.abs(r.whipA) < .01); assert.equal(r.state, 'ride');
-  const c = at(20, 6); c.y += .8; c.air = true; c.airT = .2; c.whip(); c.whipLen = c.whipT = .7; const log = run(c, .6, {}); assert.ok(log.some((e) => /sideways/.test(e.text || '')));
+test('geometry: the downhill bike has the Demo 11 S4 numbers, drawn and ridden', () => {
+  const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`), b = BUILDS.dh, t = Math.tan(b.head * Math.PI / 180); assert.deepEqual([b.head, b.seat, b.reach, b.stack, b.rear, b.drop, b.offset], [62.5, 78, .475, .64, .445, .02, .052]);
+  near(b.front, .857, .002); near(b.front + b.rear, 1.302, .002); near((GEO.wheel + .005) / t - b.offset / Math.sin(b.head * Math.PI / 180), .137, .002); // front centre, wheelbase and trail follow
+  const V = new Track(COURSES.timber), r = new Rider(V, { setup: { bike: 'dh' } }), q = new Rival(V, { s: 0, d: 0, skill: 1 }); for (const o of [r, q]) near((o.frame.a + o.frame.b) / GEO.scale, 1.302, .002);
+});
+test('glades: wide, steep, with a clear gap between trees that are solid', () => {
+  for (const id of ['timber', 'cliffs', 'fortwilliam', 'leogang', 'msa', 'schladming', 'vallnord', 'snowshoe']) { const V = new Track(COURSES[id]), gl = V.features.filter((f) => f.type === 'glade'); assert.ok(gl.length, id);
+    for (const f of gl) { const mid = (f.s0 + f.s1) / 2, fall = (V.samp(V.py, f.s0) - V.samp(V.py, f.s1)) / (f.s1 - f.s0), n = V.trunks.filter((o) => o.s > f.s0 && o.s < f.s1).length; console.log(`   glade ${id} ${Math.round(f.s1 - f.s0)} m, ${Math.round(fall * 100)} %, ${n} trees`); assert.ok(V.width(mid) > 3.9 && n >= 4, `${id} ${V.width(mid)} ${n}`); assert.ok(fall > (COURSES[id].real ? .08 : .25), `${id} ${fall}`); }
+    for (const o of V.trunks) assert.ok(Math.abs(o.d - V.line(o.s)) > 1.2);
+    const o = V.trunks.find((q) => V.airy(q.s) === 0 && !V.features.some((f) => f.type === 'steps' && q.s > f.s0 - 9 && q.s < f.s1 + 3)), r = new Rider(V, { s: o.s - 4, d: o.d, setup: { bike: 'dh' }, rng: () => .5 }); r.yaw = Math.atan2(o.x - r.x, o.z - r.z); r.v = 7; let hit = false; for (let k = 0; k < 240 && !hit; k++) { r.step(DT, {}, { wet: 0, heat: 1, grip: 1, vis: 1 }); hit = r.events.splice(0).some((e) => e.type === 'crash'); } assert.ok(hit, id + ' rode through a tree'); }
+});
+test('corners: braking bumps before the turns, ruts worn into some of them, and following a rut round is safe', () => {
+  let bumps = 0, ruts = 0; for (const [id, c] of Object.entries(COURSES)) { const V = new Track(c), b = V.chop.filter((q) => q.brake); if (c.kind === 'four') { assert.ok(!b.length && !V.bendRuts.length); continue; } console.log(`   corners ${id}: ${b.length} braking bumps, ${V.bendRuts.length} rutted`); bumps += b.length; ruts += V.bendRuts.length;
+    for (const q of b) { let most = 0; for (let s = q.s1; s < q.s1 + 8; s++) most = Math.max(most, Math.abs(V.samp(V.k, s))); assert.ok(most > (c.kind === 'down' ? .025 : .05), id + ' bumps lead to no turn'); }
+    for (const o of V.bendRuts) { const r = new Rider(V, { s: o.s0 - 6, d: V.rutLines(o.s0)[o.q > 0 ? 1 : 0], setup: { bike: c.kind === 'down' ? 'dh' : 'full' }, rng: () => .5 }); r.v = 5; let low = 100, inside = 0; for (let k = 0; k < 900 && V.delta(o.s1, r.s) > 0 && r.state === 'ride'; k++) { const g = V.at(r.s + 2.5, V.rutLines(r.s + 2.5)[o.q > 0 ? 1 : 0]), e = Math.atan2(g.x - r.x, g.z - r.z) - r.yaw; r.step(DT, { steer: Math.max(-1, Math.min(1, Math.atan2(Math.sin(e), Math.cos(e)) * 3)), pedal: r.v < 5, brake: r.v > 5.5 }, { wet: 0, heat: 1, grip: 1, vis: 1 }); low = Math.min(low, r.balance); if (r.rut) inside++; } assert.ok(r.state === 'ride' && low > 45 && inside > 10, `${id} ${o.s0} ${r.state} ${low} ${inside}`); } }
+  assert.ok(bumps > 50 && ruts > 15, `${bumps} ${ruts}`);
+});
+test('downhill rivals carry racers\' names, everyone else keeps theirs', () => {
+  const g = lineup([{ name: 'Ann' }, { name: 'Bo' }]), d = named(g, 'down'), x = named(d, 'xco'); assert.deepEqual(d.slice(0, 2).map((q) => q.name), ['Ann', 'Bo']); assert.equal(d[2].name, 'Goldstone'); assert.equal(new Set(d.map((q) => q.name)).size, 8); assert.deepEqual(x, g);
+});
+test('woods: turns, gaps and loamy steps among the trees, and gaps clear at riding speed', () => {
+  for (const id of ['timber', 'cliffs']) { const V = new Track(COURSES[id]), gl = V.features.filter((f) => f.type === 'glade'), inside = (q) => gl.some((g) => q.s0 > g.s0 && q.s0 < g.s1); assert.ok(V.features.some((f) => f.gap && inside(f)) && V.features.some((f) => f.loam && inside(f)), id); let turns = 0; for (const g of gl) for (let s = g.s0; s < g.s1; s += 2) if (Math.abs(V.samp(V.k, s)) > .035) turns++; assert.ok(turns > 8, `${id} ${turns}`); }
+  let n = 0; for (const [id, c] of Object.entries(COURSES)) if (c.kind === 'down') { const V = new Track(c); for (const f of V.features.filter((q) => q.gap && !q.deep)) { n++; const r = new Rider(V, { s: f.s0 - 6, setup: { bike: 'dh' }, rng: () => .5 }); r.v = 9; let first = null; for (let k = 0; k < 600 && first == null && r.state === 'ride'; k++) { r.step(DT, { ...autopilot(r, DRY, .92), brake: false }, { wet: 0, heat: 1, grip: 1, vis: 1 }); for (const e of r.events.splice(0)) if (e.type === 'land' && V.delta(r.s, f.s0) > f.up - 1) first = V.delta(r.s, f.s0); } assert.ok(first > f.up + f.top - .6, `${id} ${first} ${f.up + f.top}`); } } assert.ok(n >= 5);
+});
+test('rocks: arms and legs soak them up, nobody is shot into the air, and too much throws the rider', () => {
+  const V = new Track(COURSES.loam), rocks = [...new Set([...V.rockB.values()].flat())].filter((o) => o.h > .12 && Math.abs(o.d) < 1.5).slice(0, 24);
+  const go = (v, inp, o = {}) => { const all = { top: 0, falls: 0, hang: 0, fwd: 0, bent: 0 }; for (const k of rocks) { const p = V.nearest(k.x, k.z), q = new Rider(V, { s: V.wrap(p.s - 6), d: p.d, rng: () => .99 }); Object.assign(q, o); q.yaw = Math.atan2(k.x - q.x, k.z - q.z); let hang = 0;
+    for (let i = 0; i < 1.8 / DT && q.state === 'ride'; i++) { const near = V.delta(k.s, q.s); if (near > 1.5) q.v = v; q.step(DT, near < 3 ? inp : {}, DRY); all.top = Math.max(all.top, Math.min(...[-.4, 0, .4].map((a) => q.y - V.ground(q.x + Math.sin(q.yaw) * a, q.z + Math.cos(q.yaw) * a, q.s)))); if (q.body) all.fwd = Math.max(all.fwd, q.body.z); all.bent = Math.max(all.bent, q.limbF, q.limbR); for (const e of q.events.splice(0)) if (e.type === 'hang') hang = 1; } all.hang += hang; if (q.state === 'crash') all.falls++; } return all; };
+  const slow = go(5, {}), ready = go(9, {}), fast = go(12, {}), tired = go(9, { pedal: true }, { stamina: 1, tired: true }), brake = go(9, { brake: true }); console.log('   rocks:', JSON.stringify({ slow, ready, fast, tired, brake }, (k, v) => (typeof v === 'number' ? +v.toFixed(2) : v)));
+  assert.ok(Math.max(slow.top, ready.top, fast.top) < .45); assert.ok(ready.bent > .03); assert.equal(slow.falls, 0); assert.ok(ready.falls < rocks.length / 3); assert.ok(fast.falls > ready.falls && tired.falls > ready.falls); assert.ok(brake.fwd > ready.fwd); assert.ok(fast.hang > 0);
+});
+test('the rider is thrown forward by the brakes and sits back on a steep descent, and that moves the grip', () => {
+  const a = at(20, 8); run(a, .6, {}); const b = at(20, 8); run(b, .6, { brake: true }); assert.ok(b.body.z > a.body.z + .02, `${a.body.z} ${b.body.z}`); assert.ok(b.ends[0].n > a.ends[0].n);
+});
+test('a dropped bike tumbles on its own, stays above ground and near the rider, and comes to rest lying down', () => {
+  const shape = { front: new THREE.Vector3(0, .38, .66), rear: new THREE.Vector3(0, .38, -.52), bars: new THREE.Vector3(0, 1, .47), saddle: new THREE.Vector3(0, .9, -.3), crank: new THREE.Vector3(0, .33, -.08) }; let n = 0, up = 0, moving = 0;
+  for (const id of ['loam', 'timber']) { const V = new Track(COURSES[id]); for (let s = 40; s < V.L * .4; s += V.L / 20) for (const flip of [false, true]) for (const v of [2, 7, 11]) {
+    const r = new Rider(V, { s, rng: () => .5 }), root = new THREE.Group(), g = new THREE.Group(); r.v = v; r.crash('x', flip); root.scale.setScalar(GEO.scale); root.add(g); root.position.set(r.x, r.y, r.z); root.rotation.order = 'YXZ'; root.rotation.set(-Math.atan(r._slope(Math.sin(r.yaw), Math.cos(r.yaw))), r.yaw, 0);
+    const L = new LooseBike(g, r, GEO.scale, shape, .38); for (let i = 0; i < 123; i++) { r.step(DT, {}, DRY); r.step(DT, {}, DRY); L.step(1 / 60, r); assert.ok(L.pos.y > V.ground(L.pos.x, L.pos.z, r.s) - .1, `${id} ${s} underground`); }
+    n++; assert.ok(Math.hypot(L.pos.x - r.x, L.pos.z - r.z) < 2.6); if (Math.abs(new THREE.Vector3(1, 0, 0).applyQuaternion(L.turn).y) < .6) up++; if (L.vel.length() > .5) moving++; } }
+  console.log(`   loose bikes: ${n} crashes, ${up} not lying down, ${moving} still sliding`); assert.ok(up < n * .16 && moving < n * .15);
+});
+test('boulders: tall and steep, rolled slowly or gone round, and the maze has a clear way through solid rock', () => {
+  let slabs = 0, mazes = 0; for (const [id, c] of Object.entries(COURSES)) if (c.features.some((f) => ['slab', 'boulders'].includes(f.type))) { const V = new Track(c); assert.equal(c.kind, 'down', id);
+    for (const f of V.features.filter((q) => q.type === 'slab')) { slabs++; let steep = 0; for (let s = f.crest; s < f.s1; s += .1) steep = Math.max(steep, (V.surf(s, -.5) - V.surf(s + .1, -.5)) / .1); assert.ok(steep > .9, `${id} steep ${steep}`); assert.ok(V.surf(f.crest, 0) - V.surf(f.crest, 1.4) > 1.8); assert.ok(V.width(f.crest) > 2.6, id);
+      for (const [d, v] of [[-.3, 3.5], [-.3, 5.5], [-.3, 7.5], [1.8, 6]]) { const r = new Rider(V, { s: f.s0 - 6, d }); r.v = v; let most = 0; const log = []; for (let i = 0; i < 12 / DT && V.delta(r.s, f.s1) < 9; i++) { const p = V.at(r.s + 4, d), e = Math.atan2(p.x - r.x, p.z - r.z) - r.yaw, a = Math.atan2(Math.sin(e), Math.cos(e)); r.step(DT, { steer: Math.max(-1, Math.min(1, a * 3)), pedal: r.v < v - .2, brake: r.v > v + .3 }, DRY); most = Math.max(most, r.y - V.ground(r.x, r.z, r.s)); log.push(...r.events.splice(0)); if (r.state !== 'ride') break; }
+        console.log(`   boulder ${id} side ${d} at ${v}: ${r.state} ${r.why || ''} balance ${Math.round(r.balance)} height ${most.toFixed(2)}`); assert.equal(r.state, 'ride', `${id} ${d} ${v}`); } }
+    for (const f of V.features.filter((q) => q.type === 'boulders')) { mazes++; const o = V.bigs.filter((b) => b.s > f.s0 && b.s < f.s1); assert.ok(o.length >= 3, id); for (let s = f.s0; s < f.s1; s += .25) { const p = V.at(s, V.line(s)); assert.ok(!V.treeHit(p.x, p.z), `${id} blocked at ${s}`); }
+      const b = o[0], r = new Rider(V, { s: b.s - 7, d: b.d }); r.grace = 0; r.v = 8; run(r, 1.6, { pedal: true }, DRY, (q) => q.state === 'crash'); console.log(`   maze ${id} ${o.length} rocks, into one: ${r.state}`); assert.equal(r.state, 'crash', id); } }
+  assert.ok(slabs >= 6 && mazes >= 6, `${slabs} ${mazes}`);
+});
+test('hard line: two huge gaps that need speed, a five metre cliff, and coming up short costs balance, not the run', () => {
+  const V = new Track(COURSES.hardline), big = V.features.filter((f) => f.wide); assert.equal(big.length, 2); assert.ok(big[1].deep >= 8 && big[1].wide >= 16); assert.ok(V.features.some((f) => f.type === 'drop' && f.h >= 5) && !COURSES.highline);
+  for (const f of big.filter((q) => !q.deep)) for (const [v, clears] of [[12, true], [7.5, false]]) { const r = new Rider(V, { s: f.s0 - 4, d: 0, setup: makeSetup(bikeFor('down', {})) }); r.v = v; let far = 0; for (let i = 0; i < 6 / DT && V.delta(r.s, f.s0) < f.up + f.top + 25; i++) { const k = autopilot(r, DRY); r.step(DT, { steer: k.steer, pedal: r.v < v, brake: false }, DRY); for (const e of r.events.splice(0)) if (e.type === 'land' && e.air > .3 && !far && V.delta(r.s, f.s0) > f.up + 1) far = V.delta(r.s, f.s0) - f.up; if (r.state !== 'ride') break; } console.log(`   ${f.label} at ${v}: lands ${far.toFixed(1)} of ${f.wide} m, ${r.state}, balance ${Math.round(r.balance)}`); assert.equal(r.state, 'ride'); assert.equal(far > f.wide, clears); }
+});
+test('the canyon: flat out clears it, too slow falls in and ends the run, and the ledge on the left crosses at a crawl', () => {
+  const V = new Track(COURSES.hardline), f = V.canyon, setup = () => makeSetup(bikeFor('down', {}));
+  const go = (v, d) => { const r = new Rider(V, { s: f.s0 - 9, d, setup: setup(), laps: 1 }), log = []; r.v = v; r.vy = -v * .36; for (let i = 0; i < 30 / DT && !r.evac && V.delta(r.s, f.s0) < f.up + f.top + 45; i++) { const p = V.at(r.s + 4, d), e = Math.atan2(p.x - r.x, p.z - r.z) - r.yaw; r.step(DT, { steer: clamp(Math.atan2(Math.sin(e), Math.cos(e)) * (d ? 4 : 1), -1, 1), pedal: r.v < v, brake: (d || v < 8) && r.v > v + .3 }, DRY); log.push(...r.events.splice(0)); } return { r, log }; };
+  for (const v of [10.5, 12, 14, 16, 17.5]) { const { r } = go(v, 0); assert.ok(r.state === 'ride' && !r.evac, `clears at ${v}`); }
+  for (const v of [3, 5, 7]) { const { r, log } = go(v, 0); console.log(`   canyon at ${v}: ${r.state} ${r.gPeak.toFixed(1)} g`); assert.ok(r.evac && log.filter((e) => e.type === 'evac').length === 1, `falls in at ${v}`); assert.ok(r.y < V.brink(r.s) - 2 || V.over(r.s) > .8); }
+  for (const v of [3, 5, 7]) { const { r } = go(v, f.safe * (V.width(f.s0 + f.up) - CANYON.ledge / 2)); assert.ok(r.state === 'ride' && !r.evac && V.delta(r.s, f.s0) > f.up + f.top, `ledge at ${v}`); }
+  for (const t of V.trees) assert.ok(V.over(V.nearest(t.x, t.z).s) == null || Math.abs(V.nearest(t.x, t.z).d) > 40, 'no tree stands over the canyon');
+  const slow = new Rider(V, { s: f.s0 - 8, d: 0 }); slow.v = 6; assert.equal(slow.tooSlow(), f); slow.v = 14; assert.equal(slow.tooSlow(), null);
+});
+test('steep rock gardens on every course but 4-cross, with a clear way down, and narrow parts everywhere', () => {
+  for (const [id, c] of Object.entries(COURSES)) { const V = new Track(c); assert.equal(V.pitch.length > 0, c.kind !== 'four', id); assert.ok(V.features.some((f) => f.type === 'narrow'), id);
+    for (const f of V.pitch) { for (let s = f.s0 - 14; s < f.s0; s++) assert.ok(V.samp(V.py, s + 1) <= V.samp(V.py, s) + .02 && V.deck(s) < .1, `${id}: a hump hides the rocks at ${s}`); const fall = (V.surf(f.s0, 0) - V.surf(f.s1, 0)) / (f.s1 - f.s0); assert.ok(fall > (c.kind === 'down' ? .38 : .22), `${id} ${fall}`); const own = V.rocks.filter((o) => V.delta(o.s, f.s0) >= -.5 && V.delta(o.s, f.s1) < 1); assert.ok(own.length > 15, `${id} ${own.length}`); for (const o of own) assert.ok(Math.abs(o.d - V.line(o.s)) - o.r > .15, id); }
+    for (const f of V.features.filter((q) => q.type === 'narrow')) { const m = (f.s0 + f.s1) / 2; assert.ok(V.width(m) < (f.open || c.kind === 'down' ? 2.05 : 1.05), `${id} ${V.width(m)}`); for (let s = f.s0; s < f.s1; s += .3) for (const d of [0, V.width(s) * .9, -V.width(s) * .9]) { const p = V.at(s, d); assert.ok(!V.treeHit(p.x, p.z), `${id} blocked at ${s} ${d}`); } } }
+});
+test('an injured rider leaves flat on their back: head up front, chest to the sky, no joint pulled out of place', () => {
+  const r = at(20, 8), p = { hip: [0, 1, 0], chest: [0, 1.4, .3], head: [0, 1.65, .4], h0: [.3, 1.1, .5], h1: [-.3, 1.1, .5], f0: [.1, .3, .1], f1: [-.1, .3, -.1] }, body = new THREE.Group(); for (const k in p) p[k] = new THREE.Vector3(...p[k]); r.crash('test'); const g = new Ragdoll({ p, body }, r, 1), bed = new THREE.Vector3(3, 5, 1), turn = new THREE.Quaternion();
+  for (const k of [0, .3, .7, 1]) g.lay(bed, turn, k); const n = g.now, y = Object.values(n).map((v) => v.y); assert.ok(Math.max(...y) - Math.min(...y) < .08, 'flat'); assert.ok(n.head.z > n.s0.z && n.s0.z > n.hip.z && n.hip.z > n.f0.z);
+  const up = n.s0.clone().add(n.s1).multiplyScalar(.5).sub(n.hip).normalize(), face = n.s0.clone().sub(n.s1).cross(up); assert.ok(face.y > .3, 'face up'); for (const [a, b, lo, hi] of [['s0', 's1', .32, .34], ['hip', 's0', .48, .52], ['head', 's0', .28, .35], ['s0', 'h0', .2, .6], ['hip', 'f0', .42, .9]]) { const d = n[a].distanceTo(n[b]); assert.ok(d >= lo && d <= hi, `${a}-${b} ${d}`); }
+  const was = n.head.clone(); g.step(1, r); assert.ok(n.head.distanceTo(was) < 1e-9 && Object.keys(LAID).length === 8);
+});
+test('every downhill can be ridden fast: no tight turns, no crawling, and clean at racing speed', () => {
+  for (const [id, c] of Object.entries(COURSES)) if (c.kind === 'down') { const V = new Track(c), go = (pace) => { const r = new Rider(V, { s: 0, laps: 1, rng: makeRng(1), setup: makeSetup(bikeFor('down', {})) }); let falls = 0, slow = 0, all = 0; r.help = 0; for (let t = 0; t < 200 && !r.finished && !r.evac; t += DT) { r.step(DT, autopilot(r, DRY, pace), DRY); if (r.s > 40) { all += r.v * DT; if (r.v < 8) slow += r.v * DT; } for (const e of r.events.splice(0)) if (e.type === 'crash') falls++; } return { falls, slow: slow / all, avg: V.run / r.time * 3.6, done: r.finished }; };
+    let bend = 0; for (let s = 5; s < V.run; s++) bend = Math.max(bend, Math.abs(V.samp(V.k, s))); const calm = go(1), keen = go(1.1); console.log(`   ${id}: ${calm.avg.toFixed(0)} km/h average, ${(calm.slow * 100).toFixed(0)}% below 29 km/h, falls ${calm.falls}; 10% faster ${keen.avg.toFixed(0)} km/h, falls ${keen.falls}; tightest turn ${(1 / bend).toFixed(0)} m`);
+    assert.ok(calm.done && calm.falls === 0, id); assert.ok(calm.avg > 36 && calm.slow < .06, `${id} ${calm.avg} ${calm.slow}`); assert.ok(keen.falls <= 1, `${id} ${keen.falls}`); assert.ok(1 / bend > 5.5, `${id} ${1 / bend}`); for (let s = 20; s < V.run - 5; s++) if (!V.features.some((f) => f.type === 'narrow' && s > f.s0 - 5 && s < f.s1 + 5)) assert.ok(V.width(s) > 2.4, `${id} ${s}`); }
+});
+test('waves: UP in rhythm gives speed in every mode, holding it or pressing on the way up does not', () => {
+  for (const id of ['loam', 'nove', 'fourcross', 'stadium', 'alpine', 'pines', 'leogang', 'fortwilliam', 'msa', 'schladming', 'snowshoe']) { const V = new Track(COURSES[id]), f = V.features.find((q) => q.type === 'rollers'); if (!f) continue;
+    const go = (when) => { const v = COURSES[id].kind ? 8.5 : 6.5, r = new Rider(V, { s: f.s0 - 3, d: 0, laps: 9, setup: makeSetup(bikeFor(COURSES[id].kind, {})), rng: () => .5 }); r.v = v; r.gear = 11; const log = run(r, 9, (q) => { const g = V.at(q.s + 4), e = Math.atan2(g.x - q.x, g.z - q.z) - q.yaw, w = V.waveAt(q.s); return { steer: clamp(Math.atan2(Math.sin(e), Math.cos(e)) * 3, -1, 1), pedal: when(w ? w.q : 0) }; }, DRY, (q) => V.delta(q.s, f.s1) > 0 || q.state !== 'ride'); return { v: r.v, n: log.filter((e) => e.type === 'surge').length, ok: r.state === 'ride' }; };
+    const beat = go((q) => q > .6 && q < .85), held = go(() => true), off = go((q) => q > .1 && q < .4), none = go(() => false); console.log(`   waves ${id}: ${f.n} of ${f.wave.toFixed(1)} m, ${f.h.toFixed(2)} high: in rhythm ${beat.v.toFixed(1)} m/s (${beat.n} pumps), held ${held.v.toFixed(1)}, on the way up ${off.v.toFixed(1)}, coasting ${none.v.toFixed(1)}`);
+    assert.ok(beat.ok && held.ok, id); assert.ok(beat.n >= f.n - 1, `${id} ${beat.n}`); assert.ok(beat.v > none.v + .5 && beat.v > off.v + .3, id); assert.equal(off.n, 0); assert.ok(held.n <= 1); if (COURSES[id].kind) assert.ok(f.wave > 7.5 && f.n >= 2, id); }
+});
+test('the ground has no invisible steps: a spot beside the trail is found again exactly, on every course', () => {
+  for (const [id, C] of Object.entries(COURSES)) { const V = new Track(C); for (const d of [-2, -1, 0, 1, 2]) for (let s = 6; s < (V.run || V.L) - 6; s += .37) { if (Math.abs(d) > V.width(s)) continue; const p = V.at(s, d), g = V.project(p.x, p.z, s, 3); assert.ok(Math.abs(V.delta(g.s, s)) < .02 && Math.abs(g.d - d) < .02, `${id} at ${s.toFixed(1)}, ${d}: ${V.delta(g.s, s).toFixed(2)}`); assert.ok(Math.abs(V.ground(p.x, p.z, s, 3) - V.surf(s, d)) < .03, `${id} ${s}`); } }
+});
+test('downhill roots lie on straight trail, and drifting wide on a bank does not launch the bike', () => {
+  for (const [id, C] of Object.entries(COURSES)) if (C.kind === 'down') { const V = new Track(C); for (const f of V.features) if (f.type === 'roots') for (let s = f.s0; s <= f.s1; s++) assert.ok(Math.abs(V.samp(V.k, s)) < .035, `${id} roots at ${s.toFixed(0)}`);
+    let sky = 0, tries = 0; for (const f of V.features.filter((q) => q.type === 'berms')) { const s = (f.s0 + f.s1) / 2, b = V.samp(V.berm, s); if (Math.abs(b) < .6 || V.features.some((q) => q !== f && q.type !== 'glade' && q.s1 > s - 30 && q.s0 < s + 18)) continue; tries++;
+      const r = new Rider(V, { s: s - 6, d: 0, laps: 9, setup: makeSetup(bikeFor('down', {})), rng: () => .5 }), h = (q) => V.surf(s - 6 + q, 0); r.v = 11.5; r.yaw -= Math.sign(b) * .22; const k = (h(.6) - h(-.6)) / 1.2; r.vy = k * r.v; r.pitch = Math.atan(k); r.yWas = r.y; r.vyWas = r.vy; r.ends = null; // heading for the rim, hands still
+      run(r, 1.6, (q) => { sky = Math.max(sky, q.y - V.ground(q.x, q.z, q.s)); const g = V.at(q.s + 6, -Math.sign(b) * 1.4), e = Math.atan2(g.x - q.x, g.z - q.z) - q.yaw; return { steer: clamp(Math.atan2(Math.sin(e), Math.cos(e)) * 2, -1, 1) }; }, DRY, (q) => q.state !== 'ride'); assert.equal(r.state, 'ride', `${id} fell on the bank at ${s.toFixed(0)}: ${r.why}`); }
+    console.log(`   ${id}: ${tries} banks, highest ${sky.toFixed(2)} m`); assert.ok(sky < .7, `${id} ${sky}`); }
+});
+test('each discipline keeps its own bike setup, and an old save starts all three', () => {
+  const o = { ...DEFAULT, front: 'slick', barF: 2 }; assert.ok(takeRig(o, 'xco')); assert.ok(!takeRig(o, 'xco')); o.rear = 'slick';
+  takeRig(o, 'down'); assert.equal(o.front, 'slick'); assert.equal(o.rear, DEFAULT.rear); o.front = 'knobby'; o.barF = 1.5;
+  takeRig(o, 'four'); assert.deepEqual([o.front, o.rear, o.barF], ['slick', DEFAULT.rear, 2]);
+  const back = { ...DEFAULT, ...JSON.parse(JSON.stringify(stowRig(o))), rigFor: '' }; takeRig(back, 'xco'); assert.deepEqual([back.front, back.rear, back.barF], ['slick', 'slick', 2]); takeRig(back, 'down'); assert.deepEqual([back.front, back.barF], ['knobby', 1.5]);
+});
+test('brakes do nothing with both wheels off the ground', () => {
+  for (const key of [{}, { brake: true }, { brakeF: true }, { brakeR: true }]) { const r = at(20, 10); r.y += 3; r.vy = 1; r.air = true; r.airT = .1; const v = []; run(r, .5, (q) => { v.push(q.v); return key; }); assert.ok(r.air && v[0] - v.at(-1) < .25, JSON.stringify(key)); }
+  const r = at(20, 10); run(r, .6, { brake: true }); assert.ok(r.v < 8);
+});
+test('g-forces: 1 standing, about 0 in the air, several on landing, more than 1 in a fast corner; the peak stays up for a moment', () => {
+  const still = at(20, 0); run(still, 1, {}); assert.ok(Math.abs(still.g - 1) < .1, `${still.g}`);
+  const r = at(20, 9); r.y += 2.2; r.vy = 1; r.air = true; r.airT = .1; run(r, .45, {}); assert.ok(r.g < .15, `${r.g}`); let top = 0; run(r, .9, (q) => { top = Math.max(top, q.g); return {}; }); console.log('   landing from 2 m:', top.toFixed(1), 'g'); assert.ok(top > 3 && top < 9 && r.gPeak > top - .3); run(r, 3, {}); assert.ok(r.gPeak < 2);
+  const c = at(20, 8); run(c, .7, { left: true, pedal: true }); assert.ok(c.g > 1.1, `${c.g}`);
+});
+test('a brutal landing ends a downhill run; a merely bad one, or the same one in a cross-country race, does not', () => {
+  const drop = (id, up) => { const V = new Track(COURSES[id]), s = V.sAt(COURSES[id].features[0].a) - 25, r = new Rider(V, { s: Math.max(30, s), d: 0, laps: 1, setup: makeSetup(bikeFor(COURSES[id].kind, {})) }), log = []; r.grace = 0; r.v = 3; r.y += up; r.air = true; r.airT = .2; for (let i = 0; i < 4 / DT; i++) { r.step(DT, {}, DRY); log.push(...r.events.splice(0)); } return { r, log }; };
+  const bad = drop('timber', 14), sore = drop('timber', 5.9), xco = drop('nove', 14); console.log('   from 14 m', bad.r.gMax.toFixed(1), 'g, from 6 m', sore.r.gMax.toFixed(1), 'g', sore.r.crashes);
+  assert.ok(bad.r.evac && bad.r.state === 'crash' && bad.log.filter((e) => e.type === 'evac').length === 1); const t = bad.r.time, y = [bad.r.x, bad.r.z]; bad.r.reset(); for (let i = 0; i < 10 / DT; i++) bad.r.step(DT, { pedal: true }, DRY); assert.ok(bad.r.time === t && bad.r.state === 'crash' && !bad.r.finished && Math.hypot(bad.r.x - y[0], bad.r.z - y[1]) < .5);
+  assert.ok(!sore.r.evac && !xco.r.evac && xco.r.crashes === 1); assert.ok(EVAC.from > 11);
+});
+test('downhill has no food or water, and nobody gets thirsty', () => {
+  const r = new Rider(new Track(COURSES.leogang), {}), x = at(20, 6); r.drink(); r.eat(); assert.equal(r.action, null); assert.equal(r.sips + r.snacks, 0); run(r, 20, { pedal: true, sprint: true }, { ...DRY, heat: 1.4 }); assert.equal(r.water, 100); assert.equal(r.parched, 0); assert.ok(x.sips > 0 && x.snacks > 0);
+});
+test('whip: only in the air, held as long as the key is, straight again after letting go, wobbly if landed sideways', () => {
+  const up = () => { const r = at(20, 6); r.y += 2.6; r.vy = 2.5; r.air = true; r.airT = .2; return r; }, g = at(20, 6); run(g, .3, { whip: true }); assert.ok(Math.abs(g.whipA) < .01);
+  const r = up(), a = []; run(r, .75, (q) => { a.push(Math.abs(q.whipA)); return { whip: true }; }); assert.ok(r.air && a.at(-1) > .95, `${a.at(-1)}`); for (let i = 1; i < a.length; i++) assert.ok(a[i] >= a[i - 1] - .01 && a[i] - a[i - 1] < .06); // out smoothly and staying there
+  const b = up(); run(b, .5, { whip: true }); const log = run(b, 1, {}); assert.ok(Math.abs(b.whipA) < .02 && b.state === 'ride' && log.some((e) => e.text === 'whip!') && !log.some((e) => /sideways/.test(e.text || '')));
+  const c = up(), bad = run(c, 1.3, { whip: true }); assert.ok(bad.some((e) => /sideways/.test(e.text || '')));
 });
 test('a fall leaves the gear alone', () => {
   for (const g of [0, 5, 9]) { const r = at(20, 6); r.gear = g; r.crash('test'); const log = run(r, TIMES.crash + .2, {}); assert.ok(has(log, 'remount')); assert.equal(r.state, 'ride'); assert.equal(r.gear, g); }
@@ -236,6 +376,18 @@ test('long roots: a clean crossing is safe, a shallow one slides, and wet, speed
   const go = (deg, v, env, brake) => { let k = 0, low = 0, falls = 0; for (const o of list) { const sd = o.d >= 0 ? 1 : -1, x = -Math.min(.6, o.len / 3), d = T.railD(o, x) - sd * .22, r = at(T.wrap(o.s + x - .7), v, { d }), c = T.at(r.s), p = T.at(r.s, d); r.x = p.x; r.z = p.z; r.yaw = c.th + sd * deg / 57.3 + Math.atan(o.slope); r.y = r.gPrev = T.ground(p.x, p.z, r.s); r.v = v; let b = 100, m = 0; const log = run(r, .7, (q) => { b = Math.min(b, q.balance); return { pedal: !brake && q.v < v, brake }; }, env); for (const e of log) if (e.type === 'rail') m = Math.max(m, e.k); else if (e.type === 'crash' && /root|front/.test(e.why)) falls++; k += m; low += b; } return { k: +(k / list.length).toFixed(2), low: Math.round(low / list.length), falls }; };
   const clean = go(35, 6, DRY), dry = go(8, 6, DRY), wet = go(8, 6, WET), fast = go(8, 8.5, WET), brake = go(8, 7.5, WET, true), slow = go(8, 2.2, WET);
   console.log('   long roots', JSON.stringify({ clean, dry, wet, fast, brake, slow })); assert.ok(clean.k < .03 && slow.k < .03); assert.ok(dry.k > .12 && dry.falls === 0); assert.ok(wet.k > dry.k * 1.4 && wet.low < dry.low); assert.ok(fast.k > wet.k); assert.ok(fast.falls + brake.falls > 0);
+});
+test('no jump on a downhill or 4-cross track is too short to land flat out', () => {
+  for (const [id, c] of Object.entries(COURSES)) if (c.finish) { const V = new Track(c), setup = makeSetup(bikeFor(c.kind, {}));
+    for (const f of V.features.filter((q) => q.type === 'jump' || q.type === 'double')) { const r = new Rider(V, { s: V.wrap(f.s0 - 70), d: 0, rng: makeRng(1), laps: 9, setup }); r.v = 9; let hit = null;
+      for (let t = 0; t < 14 && hit === null; t += DT) { const near = V.delta(r.s, f.s0) > -25, k = autopilot(r, DRY, .92); r.step(DT, near ? { ...k, pedal: true, brake: false, sprint: true } : k, DRY); const x = V.delta(r.s, f.s0); for (const e of r.events.splice(0)) if (e.type === 'land' && x > f.up - 1) hit = [x, e.impact]; if (x > 45) break; }
+      assert.ok(!hit || hit[1] < (f.deep ? 8.5 : f.wide ? 7.5 : c.kind === 'down' ? 5.6 : 4.6), `${id}: ${f.label} at ${f.s0.toFixed(0)} m lands ${hit?.map((v) => v.toFixed(1))}`); } }
+});
+test('every run starts downhill, from behind the line where the riders wait', () => {
+  for (const [id, c] of Object.entries(COURSES)) if (c.finish) { const V = new Track(c), y = (s) => V.samp(V.py, V.wrap(s)); for (let s = -9; s < 24; s += 1.5) { const fall = (y(s) - y(s + 1.5)) / 1.5; assert.ok(fall > .02 && fall < .4, `${id} at ${s} m: ${fall.toFixed(2)}`); } }
+});
+test('hands stay on the bars at a downhill or 4-cross finish', () => {
+  for (const id of ['fourcross', 'blackrun']) { const V = new Track(COURSES[id]); for (const ahead of [0, 1, 2]) { const me = { t: V, dist: V.run - 5, v: 9, d: 0, state: 'ride', rng: () => 0 }, front = Array.from({ length: ahead }, () => ({ dist: V.run + 20, finished: true })); for (let i = 0; i < 6 / DT; i++) { me.dist += me.v * DT; me.finished = me.dist > V.run; assert.ok(!celebrate(me, [me, ...front], 1, DT)); assert.ok(!me.joy); } } }
 });
 test('arms out only for the winner with a clear gap, and never while sprinting or on foot', () => {
   const L = T.L, go = (gap, o = {}) => { const me = { t: T, dist: L - 5, v: 8, state: 'ride', ...o }, front = Array.from({ length: o.ahead || 0 }, () => ({ dist: L + 30 })); const behind = gap ? [{ d: -1, dist: me.dist - gap }] : []; me.d = 0; me.first = celebrate(me, [me, ...front, ...behind], 1, DT); for (let i = 0; i < (JOY.hold.look + .05) / DT; i++) celebrate(me, [me, ...front, ...behind], 1, DT); return me; };
@@ -359,4 +511,14 @@ test('sound levels are set as events, because Firefox starts from full volume af
 test('off the line: everyone sprints for the front, then settles, and it costs them', () => {
   const go = (punch, eager = .5) => { const r = new Rival(T, { s: 0, d: 0, skill: 1, punch, rng: () => .5 }); r.eager = eager; let t = 0, on = 0, low = 100; while (t < 20) { t += DT; r.step(DT, DRY, t, 3, []); if (r.sprinting) on += DT; low = Math.min(low, r.stamina); } return { on, low, dist: r.dist, energy: r.energy, still: r.sprinting }; };
   const calm = go(0), keen = go(1), patient = go(1, 0), easy = go(.4); assert.ok(easy.on > 2 && easy.on < keen.on * .6); assert.equal(calm.on, 0); assert.ok(keen.on > 5 && keen.on < 14 && !keen.still); assert.ok(patient.on < keen.on); assert.ok(keen.dist > calm.dist + 8); assert.ok(keen.low < calm.low - 20 && keen.energy < calm.energy);
+});
+
+test('space hops the bike off the ground, once at a time, and higher when fresh', () => {
+  const T = new Track(COURSES.loam), jump = (stamina) => { const r = new Rider(T, { rng: makeRng(3), laps: 1 }); r.v = 6; for (let i = 0; i < 30; i++) r.step(DT, { pedal: true }, DRY); r.stamina = stamina; const before = r.stamina; assert.ok(r.hop()); assert.equal(r.hop(), false); let top = 0, up = 0; for (let i = 0; i < 90; i++) { r.step(DT, {}, DRY); const h = r.y - T.ground(r.x, r.z, r.s); top = Math.max(top, h); if (r.air) up += DT; } assert.equal(r.state, 'ride'); assert.ok(r.stamina < 100); return { top, up, before }; };
+  const fresh = jump(100), tired = jump(3); console.log(`   hop ${fresh.top.toFixed(2)} m, ${fresh.up.toFixed(2)} s; tired ${tired.top.toFixed(2)} m`); assert.ok(fresh.top > .18 && fresh.top < .4); assert.ok(tired.top < fresh.top * .7);
+});
+test('each kind of race has its own bike, more forgiving the steeper it gets', () => {
+  const race = makeSetup({}), four = makeSetup(bikeFor('four', {})), down = makeSetup(bikeFor('down', { bike: 'hardtail', front: 'slick' }));
+  assert.equal(four.bike, 'enduro'); assert.equal(down.bike, 'dh'); assert.equal(down.front, 'slick'); assert.equal(bikeFor('xco', { bike: 'hardtail' }).bike, 'hardtail');
+  assert.ok(down.travF > four.travF && four.travF > race.travF); assert.ok(down.rough < four.rough && four.rough < race.rough); assert.ok(down.mass > four.mass && four.mass > race.mass); assert.ok(makeSetup(bikeFor('down', {})).puncture < race.puncture * .6);
 });
