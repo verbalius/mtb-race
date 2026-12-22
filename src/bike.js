@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, noise, smooth } from './track.js';
-import { paint } from './world.js';
+import { smoothPaint as paint } from './world.js';
 import { TIMES, FALL, mendTime } from './physics.js';
 import { Ragdoll, setBody } from './ragdoll.js';
 import { DEFAULT, makeSetup, GEO } from './setup.js';

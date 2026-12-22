@@ -15,11 +15,13 @@ export class Online {
   _open(role) { this.role = role; this.own = Object.fromEntries(SHARED.map((k) => [k, this.game.opts[k]])); this.error = ''; this.phase = 'lobby'; this.players = []; this.code = this.list = this.last = null; this.joined = this.away = false; }
   host() {
     this._open('host'); this.players = [{ id: 'host', ...clean(this.game.look()) }];
-    this.room = new Room({ open: (code) => { this.code = code; this._lobby(); }, join: () => {}, data: (id, m) => this._asHost(id, m), gone: (id) => this._gone(id), fail: (t) => this.stop(t) }); this.room.host(); this.voice.open(this.room); this.draw();
+    this.room = new Room({ open: (code) => { this.code = code; this._lobby(); }, join: () => {}, data: (id, m) => this._asHost(id, m), gone: (id) => this._gone(id), fail: (t) => this.stop(t) }); this.room.host(); this.voice.open((to, m) => this._voiceTo(to, m)); this.draw();
   }
   join() {
-    this._open('guest'); this.code = this.invited; this.room = new Room({ open: () => {}, join: (id) => { this.hostId = id; this.room.send(id, { t: 'hi', me: this.game.look() }); }, data: (id, m) => this._asGuest(m), gone: () => this.stop('The host has left, so the race is over.'), fail: (t) => this.stop(t) }); this.room.join(this.invited); this.voice.open(this.room); this.draw();
+    this._open('guest'); this.code = this.invited; this.room = new Room({ open: () => {}, join: (id) => { this.hostId = id; this.room.send(id, { t: 'hi', me: this.game.look() }); }, data: (id, m) => this._asGuest(m), gone: () => this.stop('The host has left, so the race is over.'), fail: (t) => this.stop(t) }); this.room.join(this.invited); this.voice.open((to, m) => this._voiceTo(to, m)); this.draw();
   }
+  /** guests reach each other through the host */
+  _voiceTo(to, m) { if (this.host_) this.room?.send(to, { t: 'rtc', from: this.room.peer.id, m }); else this.room?.send(this.hostId, { t: 'rtc', to, m }); }
   leave() { this.stop(''); this.invited = null; history.replaceState(null, '', location.pathname + location.search); this.draw(); }
   /** back to racing alone, with your own course choice */
   stop(text) { if (!this.role) return; const guest = this.role === 'guest'; this.voice.close(); this.talk = new Set(); this.game.soften(1); this.room.close(); this.role = this.room = null; this.phase = 'lobby'; this.error = text; this.joined = false; this.list = null; this.game.menu(); if (guest) this.game.shared(this.own); this.draw(); }
@@ -32,6 +34,7 @@ export class Online {
       this.players.push({ id, ...clean(m.me) }); this._lobby();
     } else if (!p) return;
     else if (m.t === 'me') { Object.assign(p, clean(m.me)); this._lobby(); }
+    else if (m.t === 'rtc') { if (m.to === this.room.peer.id) this.voice.signal(id, m.m); else if (m.to !== id && this.players.some((q) => q.id === m.to)) this.room.send(m.to, { t: 'rtc', from: id, m: m.m }); }
     else if (m.t === 'ready') { p.ready = true; this._allReady(); }
     else if (m.t === 'pong') this.ping.set(id, Math.min(1, (performance.now() - m.k) / 1000 || 0));
     else if (m.t === 's' && this.phase !== 'lobby') { const q = unpack(m.r?.[0]); if (q) this._put({ ...q, slot: p.slot }, this._lag(id)); }
@@ -55,6 +58,7 @@ export class Online {
     const names = (l) => l.slice(0, 8).map((p) => ({ ...p, ...(({ name, color, number, bike }) => ({ name, color: color || '#dc4a38', number: number || 1, bike: p.human ? bike : undefined }))(clean(p)), skin: /^#[0-9a-f]{6}$/.test(p.skin) ? p.skin : undefined }));
     const peers = (l) => (Array.isArray(l) ? l.slice(0, FRIENDS).map(String) : []);
     if (m.t === 'no') { this.stop(String(m.why).slice(0, 90)); }
+    else if (m.t === 'rtc') this.voice.signal(String(m.from), m.m);
     else if (m.t === 'ping') { this.room.send(this.hostId, { t: 'pong', k: m.k }); this.lag = Math.min(.5, +m.lag || .05); }
     else if (m.t === 'lobby' && Array.isArray(m.list)) { this.list = names(m.list); this.you = +m.you; this.ids = peers(m.ids); this.voice.sync(this.ids.filter((id) => id !== this.room.peer.id)); this.away = !!m.racing; this.last = this._allowed(m.shared); if (this.phase === 'lobby') this.game.shared(this.last); this.joined = true; this.draw(); }
     else if (m.t === 'load' && Array.isArray(m.grid) && m.grid.length === 8) { this.phase = 'load'; this.slotId = peers(m.ids); this.you = Math.min(7, Math.max(0, +m.you || 0)); this.game.shared(this._allowed(m.shared), true); this.game.start(names(m.grid), this.you, this.game.allowed.sky(m.sky)); this.room.send(this.hostId, { t: 'ready' }); this.draw(); }
@@ -86,7 +90,13 @@ export class Online {
   _voices() {
     const talk = (this.talk = this.voice.talking()), v = this.voice, mine = this.host_ ? 0 : this.you; if (this.phase === 'lobby') [...$('people').children].forEach((li, i) => li.classList.toggle('talk', talk.has(i === mine ? 'me' : this.ids?.[i])));
     const others = [...talk].filter((t) => t !== 'me'), soft = others.length ? .45 : 1; if (soft !== this.softness) this.game.soften((this.softness = soft));
-    const names = others.map((id) => this.game.field().rivals.find((r) => r.slot === this.slotId.indexOf(id))?.name).filter(Boolean), text = `[T] ${v.asking ? 'starting mic' : v.error ? 'mic not available' : v.on ? 'mic on' : 'mic off'}${names.length ? ' · ' + names.join(', ') + ' talking' : ''}`; if (this.said !== text) { this.said = text; caps($('voice'), text); } $('voice').classList.toggle('live', talk.has('me'));
+    const names = others.map((id) => this.game.field().rivals.find((r) => r.slot === this.slotId.indexOf(id))?.name).filter(Boolean), text = `[T] ${v.asking ? 'starting mic' : v.error ? 'mic not available' : v.blocked ? 'press any key to hear friends' : v.silent ? 'mic is silent' : v.on ? (v.waiting.length ? 'mic connecting' : 'mic on') : 'mic off'}${names.length ? ' · ' + names.join(', ') + ' talking' : ''}`; if (this.said !== text) { this.said = text; caps($('voice'), text); } $('voice').classList.toggle('live', talk.has('me'));
+  }
+  _micNote(v) {
+    const name = (id) => this.list?.[this.ids?.indexOf(id)]?.name || 'a friend', all = (l) => new Intl.ListFormat('en').format(l.map(name)), late = v.waiting, reached = v.ids.filter((id) => !late.includes(id));
+    if (v.blocked) return 'Click anywhere to hear your friends.'; if (!v.on) return v.mic ? 'You are muted.' : 'You can hear friends without turning yours on.';
+    if (v.silent) return 'Your microphone is on but silent. Check which one the browser and computer are using.'; if (late.length) return `Connecting your voice to ${all(late)}…`;
+    return reached.length ? `${all(reached)} can hear you. Headphones prevent echo.` : 'Your microphone is on. Friends will hear you when they join.';
   }
   _end(rows) { this.phase = 'end'; this.game.end(rows); }
   /** from the results back to the lobby */
@@ -97,10 +107,10 @@ export class Online {
   async copy() { const b = $('copy'); try { await navigator.clipboard.writeText(this.link); b.textContent = 'copied'; } catch { $('link').select(); b.textContent = 'press ⌘C or Ctrl+C'; } setTimeout(() => (b.textContent = 'copy link'), 1800); }
   draw() {
     const on = this.on, guest = this.role === 'guest', ready = guest ? this.joined && this.list : this.code, n = this.players.length, invited = this.invited && !on;
-    $('lobby').hidden = !on && !this.invited && !this.error; document.body.toggleAttribute('data-guest', guest); document.body.toggleAttribute('data-online', on); $('friends').hidden = on || !!this.invited; $('watch').hidden = on || !!this.invited; $('join').hidden = !invited; $('leave').hidden = !on && !this.invited; $('leave').textContent = on ? 'leave' : 'race alone'; $('go').hidden = invited;
-    $('talkbox').hidden = !on || !ready; { const v = this.voice; $('mic').textContent = v.asking ? 'waiting for permission' : v.on ? 'mute microphone' : v.mic ? 'unmute microphone' : 'turn on microphone'; $('mic').setAttribute('aria-pressed', v.on); $('micnote').textContent = v.error || (v.on ? 'Everyone in this race can hear you. Headphones prevent echo.' : 'You can hear friends without turning yours on.'); $('voice').hidden = !on; } $('invite').hidden = !(this.host_ && this.code); if (this.host_ && this.code) $('link').value = this.link;
+    $('lobby').hidden = !on && !this.invited && !this.error; document.body.toggleAttribute('data-guest', guest); document.body.toggleAttribute('data-online', on); $('friends').hidden = on || !!this.invited; $('watch').hidden = on || !!this.invited; $('join').hidden = !invited; $('leave').hidden = !on && !this.invited; $('leave').textContent = on ? 'leave' : 'race alone'; $('go').hidden = invited; $('go').parentElement.hidden = invited;
+    $('talkbox').hidden = !on || !ready; { const v = this.voice; $('mic').textContent = v.asking ? 'waiting for permission' : v.on ? 'mute microphone' : v.mic ? 'unmute microphone' : 'turn on microphone'; $('mic').setAttribute('aria-pressed', v.on); $('micnote').textContent = v.error || this._micNote(v); $('voice').hidden = !on; } $('invite').hidden = !(this.host_ && this.code); if (this.host_ && this.code) $('link').value = this.link;
     $('quit').textContent = on ? 'leave the race' : 'quit to menu'; $('tomenu').textContent = on ? 'leave' : 'menu'; $('ptitle').textContent = on ? 'still racing' : 'paused'; $('go').disabled = on && (guest || n < 2); $('go').textContent = !on ? 'start race' : guest ? 'waiting for the host' : n < 2 ? 'waiting for friends' : `start with ${n} riders`;
     $('lstate').textContent = this.error || (invited ? 'A friend has invited you to race. Pick your rider and bike, then join.' : !on ? '' : !ready ? (guest ? 'Joining…' : 'Opening a race…') : guest ? (this.away ? 'The others are still racing.' : 'You’re in. The host picks the course and starts the race.') : `Send this link to up to ${FRIENDS - 1} friends and keep this page open.`); $('lstate').classList.toggle('bad', !!this.error);
-    $('people').replaceChildren(...(ready && this.list ? this.list : []).map((p, i) => { const li = document.createElement('li'), dot = document.createElement('i'), b = document.createElement('b'); dot.style.background = p.color; b.textContent = p.number; li.append(dot, b, p.name + (i === (guest ? this.you : 0) ? ' (you)' : '')); return li; }));
+    $('people').replaceChildren(...(ready && this.list ? this.list : []).map((p, i) => { const li = document.createElement('li'), dot = document.createElement('i'), b = document.createElement('b'); dot.style.background = p.color; b.textContent = p.number; li.append(dot, b, p.name + (i === (guest ? this.you : 0) && p.name !== 'you' ? ' (you)' : '')); return li; }));
   }
 }

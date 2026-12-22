@@ -67,7 +67,7 @@ const proj = new THREE.Vector3(), race = { get rivals() { return rivals; }, scre
 const save = () => store.set('loam.opts', JSON.stringify({ ...opts, ...(net?.role === 'guest' ? net.own : {}) })); // the host's course choice is not mine to keep
 function menu() { mode = 'menu'; watching = false; ended = false; grid = lineup([typed()]); my = 0; delete document.body.dataset.watch; courseCard(); auto = false; document.body.dataset.mode = 'menu'; setup(true); weather.start(opts.weather === 'changeable' || opts.weather === 'random' ? 'sun' : opts.weather); }
 function start(watch = false, online = null) {
-  document.activeElement?.blur?.(); if (!online) { grid = lineup([typed()]); my = 0; } ended = false; tableT = 0; watching = watch === true; if (watching) document.body.dataset.watch = ''; else delete document.body.dataset.watch; sound.start(); save(); setup(false); weather.start(online?.sky || opts.weather); mode = online ? 'wait' : 'count'; count = 3.6; raceT = falls = 0; tv = null; document.body.dataset.mode = 'race'; hud.say(online ? 'waiting for everyone' : 'ready', true, online ? 20 : 1); for (const k in inp) inp[k] = false; }
+  document.activeElement?.blur?.(); if (!online) { grid = lineup([typed()]); my = 0; } ended = false; tableT = 0; watching = watch === true; if (watching) document.body.dataset.watch = ''; else delete document.body.dataset.watch; sound.start(); save(); setup(false); weather.start(online?.sky || opts.weather); mode = online ? 'wait' : 'count'; count = 3.6; raceT = falls = 0; rung = new Set(); tv = null; document.body.dataset.mode = 'race'; hud.say(online ? 'waiting for everyone' : 'ready', true, online ? 20 : 1); for (const k in inp) inp[k] = false; }
 function pause(on = mode === 'race') { if (net?.on) { if (mode === 'race' || mode === 'count' || mode === 'wait') document.body.dataset.mode = on && document.body.dataset.mode === 'race' ? 'pause' : 'race'; return; } // nobody can stop a race with friends in it
   if (on && mode === 'race') { mode = 'pause'; document.body.dataset.mode = 'pause'; } else if (!on && mode === 'pause') { mode = 'race'; document.body.dataset.mode = 'race'; } }
 const bestKey = () => `loam.best3.${opts.course === 'loam' ? '' : opts.course + '.'}${opts.laps}`;
@@ -152,6 +152,12 @@ function handle(e) {
 /** second and third let you hear what they think of it, if you are close enough */
 function feel(r, mood, near) { if (mood && mood !== 'win') sound.play(mood, { k: clamp(1.1 - Math.hypot(r.x - near.x, r.z - near.z) / 40, 0, 1) }); }
 
+/** the bell at the line: for whoever starts the last lap first, and again for the rider you are with */
+let rung = new Set();
+function lastLap(field, laps) {
+  if (laps < 2) return; const with_ = who();
+  for (const r of field) { if (rung.has(r) || r.dist < (laps - 1) * track.L) continue; const first = !rung.size; rung.add(r); if (!first && r !== with_) continue; const p = track.at(0, 0); world.ring(); sound.play('bell', { k: r === with_ ? 1 : clamp(1 - Math.hypot(with_.x - p.x, with_.z - p.z) / 130, 0, 1) }); }
+}
 function sim() {
   const env = weather.env, racing = mode === 'race' || mode === 'done';
   if (mode === 'count') { const b = Math.ceil(count); count -= DT; const n = Math.ceil(count); if (n !== b && n > 0 && n <= 3) { hud.say(String(n), true, .9); sound.play('beep'); } if (count <= 0) { hud.say('go', true, 1); sound.play('go'); mode = 'race'; } return; }
@@ -160,6 +166,7 @@ function sim() {
   const use = mode === 'menu' || mode === 'done' || auto ? autopilot(me, env, mode === 'done' ? .6 : .9) : inp; me.draft = shelter(me, rivals); if (use === inp && opts.gears === 'auto') me.autoShift(DT, inp.pedal); me.step(DT, use, env);
   const field = [me, ...rivals]; for (const r of rivals) r.step(DT, env, me.finished ? (finishT += DT / rivals.length, me.time + finishT) : me.time, mode === 'menu' ? 999 : me.laps, field); for (const r of rivals) if (r.cue) { feel(r, r.cue, me); r.cue = null; }
   if (racing) for (const r of field) if (!r.remote) feel(r, celebrate(r, field, me.laps, DT), me);
+  if (mode === 'race') lastLap(field, me.laps);
   // shoulder contact
   if (mode === 'race' && !me.finished && !me.kicked && me.laps * track.L - me.dist < 220) { me.kicked = true; hud.say('sprint for the line!', true); }
   if (racing) { for (const r of rivals) { const up = r.state !== 'crash'; contact(me, r, DT); if (r.remote && up && r.state === 'crash') { net.struck(r.slot, r.fallSide); r.state = r.net?.state || 'ride'; r.balance = 100; r.peace = 1.5; } } for (const r of rub(net?.on ? rivals.filter((r) => !r.remote) : rivals, DT, me.time < 6)) if (mode === 'race' && Math.abs(r.dist - me.dist) < 35) hud.say(`${r.name} goes down`); }
@@ -178,7 +185,7 @@ function simWatch(env) {
   raceT += DT; const L = +opts.laps, tell = (r, t, big) => hud.say(t, big);
   for (const r of rivals) { const down = r.state === 'crash', done = r.finishTime != null, lap = Math.floor(r.dist / track.L); r.step(DT, env, raceT, L, rivals); r.time = raceT; if (r.finishTime != null && !done) { const n = rivals.filter((q) => q.finishTime != null).length; if (n === 1) { tell(r, `${r.name} wins!`, true); world.react('wild', 1); sound.play('finish', {}); } else if (n <= 3) { tell(r, `${r.name} takes ${n === 2 ? '2nd' : '3rd'}`); world.react('wild', .7); } }
     if (r.state === 'crash' && !down) fell(r); if (r === rivals[focus] && r.finishTime == null && Math.floor(r.dist / track.L) > lap && lap >= 0) { tell(r, lap + 2 === L ? 'last lap' : `lap ${lap + 2}`); world.react('wild', .5); } }
-  for (const r of rivals) feel(r, celebrate(r, rivals, L, DT), who()); for (const r of rub(rivals, DT, raceT < 6)) fell(r);
+  if (mode === 'race') lastLap(rivals, L); for (const r of rivals) feel(r, celebrate(r, rivals, L, DT), who()); for (const r of rub(rivals, DT, raceT < 6)) fell(r);
   if (mode === 'race') { const w = weather.tick(DT); if (w) hud.say('weather: ' + w); const first = Math.min(...rivals.map((r) => r.finishTime ?? 1e9)); if (rivals.every((r) => r.finishTime != null && raceT - r.finishTime > 3) || raceT - first > 30) results(); }
   const f = who(); for (const r of rivals) { const far = Math.hypot(r.x - f.x, r.z - f.z); if (far < 45) ground.tyres(track, r, DT, weather.wet, r === f ? 1 : .5 * (1 - far / 45)); }
 }

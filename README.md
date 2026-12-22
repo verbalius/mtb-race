@@ -69,6 +69,8 @@ Or download `index.html` and open it. No server or internet needed.
 - `src/track.js`: course layout, features, terrain (courses themselves are in `src/courses.js`)
 - `src/ragdoll.js`: the loose body in a fall
 - `src/net.js`, `src/voice.js`, `src/online.js`, `src/remote.js`: browser connections, voice chat, the lobby and shared race, and friends' riders
+- The lobby says who can hear you. A voice call that gets lost is made again by itself, and you are told if the browser is blocking sound or your microphone is silent.
+- A starter's pistol fires when the countdown ends, and a bell at the finish line rings for the last lap (races of two laps or more).
 - `src/physics.js`: riding, gears, stamina, crashes, punctures, rivals
 - `src/world.js`, `src/bike.js`, `src/mechanic.js`, `src/weather.js`: rendering
 - `src/ground.js`: dirt, dust, splashes and tyre marks

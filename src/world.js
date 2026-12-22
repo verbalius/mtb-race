@@ -10,12 +10,18 @@ export const PAL = {
 const BASE = Object.fromEntries(Object.entries(PAL).map(([k, v]) => [k, Array.isArray(v) ? v.map((c) => c.clone()) : v.clone()]));
 /** Recolour the shared palette for a venue */
 function applyTheme(t) { for (const k in BASE) { const v = t[k]; Array.isArray(BASE[k]) ? BASE[k].forEach((c, i) => PAL[k][i].copy(v ? C(v[i]) : c)) : PAL[k].copy(v ? C(v) : BASE[k]); } }
+/** scenery: shading comes from the shape itself, and the shaded side never falls to black */
+const FLOOR = '#include <opaque_fragment>', lit = (s) => { s.fragmentShader = s.fragmentShader.replace(FLOOR, 'outgoingLight = max(outgoingLight, diffuseColor.rgb * .55);\n' + FLOOR); };
+const solid = () => { const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = lit; return m; };
 const flat = (o = {}) => new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true, ...o });
-export function paint(geo, color) {
+/** one colour for the whole shape, keeping its rounded shading */
+export function smoothPaint(geo, color) {
   const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, a = new Float32Array(n * 3), c = C(color);
   for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g;
 }
+/** the same with every face flat. The facets are stored in the shape, so no graphics card has to work them out from neighbouring pixels */
+export function paint(geo, color) { const g = smoothPaint(geo, color); g.computeVertexNormals(); return g; }
 const box = (w, h, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
 class Soup { // coloured triangle soup, flat shaded
   constructor() { this.p = []; this.c = []; }
@@ -33,7 +39,7 @@ export class World {
   constructor(scene, track) {
     this.root = scene; this.scene = new THREE.Group(); scene.add(this.scene); this.t = track; this.rng = makeRng(42); this.theme = track.course.theme; applyTheme(this.theme);
     this.fade = { value: new THREE.Vector3(0, 0, -10) };
-    this.groundMat = flat(); this.trailMat = flat(); this.propMat = flat(); this.rockMat = flat(); this.treeMat = this._fading(flat()); this.deckFade = { value: new THREE.Vector3() }; this.deckMat = this._fading(flat(), this.deckFade); this.deckMat.side = THREE.DoubleSide; this.fans = { rider: { value: new THREE.Vector3(1e5, 0, 0) }, t: { value: 0 }, mood: { value: new THREE.Vector2() } }; this.gasp = this.wild = { t: -99, k: 0 }; this.fanMat = this._cheering(flat(), false); this.armMat = this._cheering(flat(), true);
+    this.groundMat = flat(); this.trailMat = flat(); this.propMat = solid(); this.rockMat = solid(); this.treeMat = this._fading(solid()); this.deckFade = { value: new THREE.Vector3() }; this.deckMat = this._fading(solid(), this.deckFade); this.deckMat.side = THREE.DoubleSide; this.fans = { rider: { value: new THREE.Vector3(1e5, 0, 0) }, t: { value: 0 }, mood: { value: new THREE.Vector2() } }; this.gasp = this.wild = { t: -99, k: 0 }; this.fanMat = this._cheering(flat(), false); this.armMat = this._cheering(flat(), true);
     this._terrain(); this._ribbon(); this._trees(); this._rocks(); this._litter(); this._roots(); this._puddles(); this._bridge(); this._flyover(); this._logs(); this._landmarks(); this._venue(); this._far();
   }
   dispose() { this.scene.removeFromParent(); this.scene.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); }
@@ -56,10 +62,9 @@ export class World {
   /** Foliage between the camera and the rider dissolves with a screen-door pattern */
   _fading(m, fade = this.fade) {
     m.onBeforeCompile = (s) => {
-      s.uniforms.uFade = fade;
+      lit(s); s.uniforms.uFade = fade;
       s.vertexShader = s.vertexShader.replace('void main() {', 'varying vec3 vFadeP;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\nvFadeP = mvPosition.xyz;');
-      s.fragmentShader = s.fragmentShader.replace('void main() {', `varying vec3 vFadeP; uniform vec3 uFade;
-void main() {
+      s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vFadeP; uniform vec3 uFade;\nvoid main() {').replace('#include <dithering_fragment>', `#include <dithering_fragment>
   float ahead = uFade.z - vFadeP.z; // negative: nearer to the camera than the rider
   if (ahead < 1.5) {
     float r = length(vFadeP.xy / -vFadeP.z - uFade.xy / -uFade.z) * -uFade.z;
@@ -259,6 +264,9 @@ void main() {
     // start / finish arch
     const W = T.width(0) + .9, arch = add([box(.45, 4.4, .5, W, 2.2, 0, '#dc4a38'), box(.45, 4.4, .5, -W, 2.2, 0, '#dc4a38'), box(W * 2 + .45, .95, .5, 0, 4.5, 0, '#dc4a38')], 0, 0);
     const at = label('start / finish', { w: 1024, h: 128, bg: '#dc4a38', fg: '#fff8ea', size: 88 }); sign(at, 7, .85, arch, 0, 4.5, -.27, Math.PI); sign(at, 7, .85, arch, 0, 4.5, .27);
+    // the last-lap bell hangs from the arch, high enough to ride under
+    const b = (g, c, y) => paint(g.translate(0, y, 0), c), side = W - .75; this.bell = new THREE.Group(); this.bell.position.set(side, 4.05, 0); this.bellAt = -99;
+    const bm = new THREE.Mesh(mergeGeometries([b(new THREE.CylinderGeometry(.03, .03, .18, 5), '#3a4144', -.09), b(new THREE.CylinderGeometry(.09, .17, .14, 10), '#efb648', -.22), b(new THREE.CylinderGeometry(.17, .22, .22, 10), '#e3a634', -.4), b(new THREE.CylinderGeometry(.22, .31, .1, 10), '#f3c65c', -.56), b(new THREE.IcosahedronGeometry(.065, 0), '#3a4144', -.62)]), this.propMat); bm.castShadow = true; this.bell.add(bm); arch.add(this.bell);
     const line = new Soup(); for (let i = 0; i < 12; i++) for (let k = 0; k < 2; k++) { const w = T.width(0) / 12; this.strip(line, k * .35, k * .35 + .35, () => -T.width(0) + w + i * 2 * w, w, .03, (i + k) % 2 ? PAL.white : C('#263230'), .35); } this.scene.add(line.mesh(this.propMat));
     // tents, helpers and signs in the feed zones
     const people = (this.people = []), cloth = ['#dc4a38', '#efb648', '#f6f1e4', '#3c7f8c', '#2f6152', '#e08a3c', '#7a5c8e'];
@@ -345,7 +353,9 @@ void main() {
     this.hillMat = flat({ fog: false }); this.scene.add(new THREE.Mesh(mergeGeometries(hills), this.hillMat));
     const p = new THREE.Mesh(paint(new THREE.CircleGeometry(900, 24).rotateX(-Math.PI / 2).translate(cx, Math.min(-6, low - 1), cz), '#' + PAL.grass[0].clone().multiplyScalar(.93).getHexString()), this.groundMat); this.scene.add(p);
   }
+  ring() { this.bellAt = this.fans.t.value; }
   update(time, race, wet) {
+    { const u = time - this.bellAt; this.bell.rotation.x = u >= 0 && u < 3.2 ? Math.sin(u * Math.PI / .46) * .75 * (1 - u / 3.2) : 0; }
     this.deckFade.value.copy(this.fade.value); if (!race || this.t.deck(race.s) > .02) this.deckFade.value.z = 1e6; // see through a bridge only from underneath
     const mood = (m, hold) => m.k * clamp((time - m.t) / .15, 0, 1) * (1 - smooth((time - m.t - hold) / .7)); this.fans.mood.value.set(mood(this.gasp, 1.5), mood(this.wild, 2.6)); this.fans.t.value = time; if (race) this.fans.rider.value.set(race.x, race.y, race.z); else this.fans.rider.value.set(1e5, 0, 0);
     if (this.cabins) { const { tops, X, Z } = this.cable, n = tops.length - 1; for (const c of this.cabins) { let u = (c.t + time * .006) % 1; if (c.q < 0) u = 1 - u; const f = Math.min(u * n, n - 1e-4), i = Math.floor(f), k = f - i, a = tops[i], b = tops[i + 1]; c.m.position.set(lerp(a[0], b[0], k) + X * c.q, lerp(a[1], b[1], k), lerp(a[2], b[2], k) + Z * c.q); } }
