@@ -42,17 +42,15 @@ export class World {
     this.groundMat = flat(); this.trailMat = flat(); this.propMat = solid(); this.rockMat = solid(); this.treeMat = this._fading(solid()); this.deckFade = { value: new THREE.Vector3() }; this.deckMat = this._fading(solid(), this.deckFade); this.deckMat.side = THREE.DoubleSide; this.fans = { rider: { value: new THREE.Vector3(1e5, 0, 0) }, t: { value: 0 }, mood: { value: new THREE.Vector2() } }; this.gasp = this.wild = { t: -99, k: 0 }; this.fanMat = this._cheering(flat(), false); this.armMat = this._cheering(flat(), true);
     this._terrain(); this._ribbon(); this._trees(); this._rocks(); this._litter(); this._roots(); this._puddles(); this._bridge(); this._flyover(); this._logs(); this._landmarks(); this._venue(); this._far();
   }
-  dispose() { this.scene.removeFromParent(); this.scene.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); }
+  dispose() { this.scene.removeFromParent(); this.scene.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); }
   /** Spectators near the rider hop, and their arms (which hang from the shoulder) go up and wave */
   _cheering(m, arms) {
     m.onBeforeCompile = (s) => {
       s.uniforms.uRider = this.fans.rider; s.uniforms.uT = this.fans.t; s.uniforms.uMood = this.fans.mood;
-      s.vertexShader = s.vertexShader.replace('void main() {', 'uniform vec3 uRider; uniform float uT; uniform vec2 uMood;\nvoid main() {').replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-        vec2 fp = instanceMatrix[3].xz; float seed = fract(sin(dot(fp, vec2(12.98, 78.23))) * 437.5), far = distance(fp, uRider.xz), wild = uMood.y * smoothstep(55., 25., far), gasp = uMood.x * smoothstep(45., 20., far), cheer = max(smoothstep(30., 9., far) * step(.12, seed), wild) * (1. - gasp), beat = uT * (6. + seed * 4.) + seed * 40.;
-        ${arms ? `float up = -(.12 + cheer * (2.35 + .45 * sin(beat * 1.6)) + gasp * 2.72), cs = cos(up), sn = sin(up); vec3 q = transformed - vec3(0., 1.34, 0.); transformed = vec3(q.x, q.y * cs - q.z * sn, q.y * sn + q.z * cs) + vec3(0., 1.34, 0.);` : ''}
-        transformed.y += max(cheer * step(.45, seed) * .2, wild * (1. - gasp) * .5) * abs(sin(beat));
-        #endif`);
+      s.vertexShader = s.vertexShader.replace('void main() {', 'attribute vec4 fan; uniform vec3 uRider; uniform float uT; uniform vec2 uMood;\nvoid main() {').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec2 fp = fan.xz; float seed = fract(sin(dot(fp, vec2(12.98, 78.23))) * 437.5), far = distance(fp, uRider.xz), wild = uMood.y * smoothstep(55., 25., far), gasp = uMood.x * smoothstep(45., 20., far), cheer = max(smoothstep(30., 9., far) * step(.12, seed), wild) * (1. - gasp), beat = uT * (6. + seed * 4.) + seed * 40.;
+        ${arms ? `float up = -(.12 + cheer * (2.35 + .45 * sin(beat * 1.6)) + gasp * 2.72), cs = cos(up), sn = sin(up); vec3 q = transformed - fan.xyz, ahead = vec3(sin(fan.w), 0., cos(fan.w)); float z = dot(q, ahead); transformed += ahead * (q.y * sn + z * cs - z); transformed.y += q.y * cs - z * sn - q.y;` : ''}
+        transformed.y += max(cheer * step(.45, seed) * .2, wild * (1. - gasp) * .5) * abs(sin(beat));`);
     }; m.customProgramCacheKey = () => 'fan' + arms; return m;
   }
   /** 'gasp': hands on heads, everyone still. 'wild': the whole crowd jumping. k is how strongly. */
@@ -139,18 +137,18 @@ export class World {
     const o3 = new THREE.Object3D(), col = new THREE.Color(), moving = mat === this.fanMat || mat === this.armMat, nm = new THREE.Matrix3(), { position: P, normal: N, color: K } = geo.attributes, n = P.count;
     for (const g of groups.values()) {
       const place = (o) => { o3.position.set(o.x, o.y ?? 0, o.z); o3.rotation.set(0, 0, 0); o3.scale.set(1, 1, 1); col.set('#ffffff'); set(o, o3, col); o3.updateMatrix(); }; let m;
-      if (moving) { m = new THREE.InstancedMesh(geo, mat, g.length); g.forEach((o, i) => { place(o); m.setMatrixAt(i, o3.matrix); m.setColorAt(i, col); }); }
-      else {
-        const p = new Float32Array(g.length * n * 3), q = new Int8Array(g.length * n * 4), c = new Uint16Array(q.length); let j = 0, h = 0; // small numbers: a forest is millions of corners
+      {
+        const p = new Float32Array(g.length * n * 3), q = new Int8Array(g.length * n * 4), c = new Uint16Array(q.length), f = moving && new Float32Array(q.length); let j = 0, h = 0; // small numbers: a forest is millions of corners
         for (const o of g) { place(o); const e = o3.matrix.elements, a = nm.getNormalMatrix(o3.matrix).elements;
           for (let i = 0; i < n; i++, j += 3, h += 4) {
+            if (f) { f[h] = o3.position.x; f[h + 1] = o3.position.y + 1.34 * o3.scale.y; f[h + 2] = o3.position.z; f[h + 3] = o3.rotation.y; } // whose shoulders these are, and which way they face
             const x = P.getX(i), y = P.getY(i), z = P.getZ(i), u = N.getX(i), v = N.getY(i), w = N.getZ(i); for (let k = 0; k < 3; k++) p[j + k] = e[k] * x + e[4 + k] * y + e[8 + k] * z + e[12 + k];
             const nx = a[0] * u + a[3] * v + a[6] * w, ny = a[1] * u + a[4] * v + a[7] * w, nz = a[2] * u + a[5] * v + a[8] * w, l = 127 / (Math.hypot(nx, ny, nz) || 1); q[h] = Math.round(nx * l); q[h + 1] = Math.round(ny * l); q[h + 2] = Math.round(nz * l);
             c[h] = Math.min(1, K.getX(i) * col.r) * 65535; c[h + 1] = Math.min(1, K.getY(i) * col.g) * 65535; c[h + 2] = Math.min(1, K.getZ(i) * col.b) * 65535;
           } }
-        const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(p, 3)); for (const [name, a] of [['normal', q], ['color', c]]) b.setAttribute(name, new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(a, 4), 3, 0, true)); m = new THREE.Mesh(b, mat); // three numbers and a spare
+        const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(p, 3)); for (const [name, a] of [['normal', q], ['color', c]]) b.setAttribute(name, new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(a, 4), 3, 0, true)); if (f) b.setAttribute('fan', new THREE.BufferAttribute(f, 4)); m = new THREE.Mesh(b, mat); // three numbers and a spare
       }
-      m.castShadow = cast; m.receiveShadow = receive; if (moving) m.computeBoundingSphere(); else m.geometry.computeBoundingSphere(); this.scene.add(m);
+      m.castShadow = cast; m.receiveShadow = receive; m.geometry.computeBoundingSphere(); this.scene.add(m);
     }
   }
   _trees() {

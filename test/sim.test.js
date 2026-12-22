@@ -342,3 +342,12 @@ test('a puncture or chain can be fixed on the spot, slower than in a tech zone, 
     clock({ pedal: true }, (q) => q.stateT > 1); assert.ok(!r.mending && r.v > 1, 'runs on'); clock({}, (q) => q.mend > 4); assert.ok(r.mending && r.v === 0); clock({ pedal: true }, (q) => q.v > 2); assert.ok(!r.mending && r.mend > 4 && r.state === 'run');
     r.events.length = 0; const t = clock({}, (q) => q.state === 'ride'); console.log('  ', kind, 'the last part took', t.toFixed(1), 's of', mendTime(r)); assert.ok(has(r.events, 'fixed') && has(r.events, 'remount') && r.v > 1 && r.crashes === 0); assert.ok(t < mendTime(r) && mendTime(r) > TIMES.service * 1.5); }
 });
+
+test('nothing is drawn with per-copy colours, which some browsers lose and paint black', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs'), dir = new URL('../src/', import.meta.url);
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.js'))) assert.ok(!/new THREE\.InstancedMesh/.test(readFileSync(new URL(f, dir), 'utf8')), f);
+  const { Swarm } = await import('../src/swarm.js'), THREE = await import('three'), m = new Swarm(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), 3);
+  m.setMatrixAt(1, new THREE.Matrix4().makeTranslation(5, 0, 0)); m.setColorAt(1, new THREE.Color(1, .5, 0)); const p = m.geometry.attributes.position, c = m.geometry.attributes.color;
+  assert.equal(m.geometry.drawRange.count, Infinity); m.show(2); assert.equal(m.geometry.drawRange.count, 72);
+  assert.ok(p.getX(36) > 4 && p.getX(0) === 0 && c.getX(36) === 1 && c.getY(71) === .5 && c.getX(72) === 0);
+});

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Swarm } from './swarm.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, noise, smooth } from './track.js';
 import { smoothPaint as paint } from './world.js';
@@ -219,7 +220,7 @@ export class BikeModel {
     }
     const seal = new THREE.Quaternion().setFromUnitVectors(UP, AXIS); mesh([...[-.075, .075].map((x) => { const c = leg(x, .612); return paint(new THREE.CylinderGeometry(.024, .029, .016, 12).applyQuaternion(seal).translate(c.x, c.y, c.z), black); }), ...[-.075, .075].flatMap((x) => [tube(leg(x, .61), L(V(x, R, FRONT.z)), .056, fork), tube(leg(x, .6), L(V(x, .78, FRONT.z - .08)), .03, fork)]), tube(L(V(-.09, .78, FRONT.z - .08)), L(V(.09, .78, FRONT.z - .08)), .04, fork), tube(L(V(-.09, R, FRONT.z)), L(V(.09, R, FRONT.z)), .026, black), paint(new THREE.BoxGeometry(.028, .055, .034).rotateX(-.45).translate(.048, R + .078 - HEAD.y, FRONT.z - .06 - HEAD.z), black), tube(L(V(.07, R + .1, FRONT.z - .055)), L(V(.092, .6, FRONT.z - .09)), .009, black), tube(L(V(.092, .6, FRONT.z - .09)), L(V(.092, .77, FRONT.z - .08)), .009, black)], this.lowers);
     this.hub = new THREE.Group(); this.hub.position.copy(L(FRONT)); this.front = makeWheel(setup.front); this.hub.add(this.front); this.lowers.add(this.hub);
-    const chain = new THREE.InstancedMesh(unit, new THREE.MeshLambertMaterial(), LINKS_N); chain.frustumCulled = false; chain.castShadow = true; for (let i = 0; i < LINKS_N; i++) chain.setColorAt(i, new THREE.Color(i % 2 ? '#a9b2b5' : '#e6ebec')); this.sprung.add(chain); this.chain = [chain]; this.cog = this.reach = 4;
+    const chain = new Swarm(unit, new THREE.MeshLambertMaterial(), LINKS_N); chain.frustumCulled = false; chain.castShadow = true; for (let i = 0; i < LINKS_N; i++) chain.setColorAt(i, new THREE.Color(i % 2 ? '#a9b2b5' : '#e6ebec')); this.sprung.add(chain); this.chain = [chain]; this.cog = this.reach = 4;
     this.crank = mesh([...Array.from({ length: 32 }, (_, i) => paint(new THREE.BoxGeometry(.003, .012, .007).translate(-.072, .094, 0).rotateX(i * Math.PI / 16), '#c9ced0')), paint(new THREE.CylinderGeometry(.09, .09, .005, 32).rotateZ(Math.PI / 2).translate(-.072, 0, 0), '#8e9698'), tube(V(.097, 0, 0), V(.097, .17, 0), .03, dark), tube(V(-.097, 0, 0), V(-.097, -.17, 0), .03, dark), tube(V(-.1, 0, 0), V(.1, 0, 0), .03, black)], this.sprung); this.crank.position.copy(BB);
     // clip-in pedals: they turn on their axles, so they stay flat against the cleats all the way round
     this.pedals = [1, -1].map((q) => mesh([tube(V(-q * .056, 0, 0), V(q * .032, 0, 0), .02, steel), paint(new THREE.BoxGeometry(.056, .016, .05), dark), paint(new THREE.BoxGeometry(.05, .02, .012).translate(0, 0, .03), '#59656a'), paint(new THREE.BoxGeometry(.05, .02, .012).translate(0, 0, -.03), '#59656a')], this.sprung));

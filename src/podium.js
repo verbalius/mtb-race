@@ -1,5 +1,6 @@
 // The prize giving: the top three hop onto their steps, the winner is handed the trophy, and then the champagne goes everywhere.
 import * as THREE from 'three';
+import { Swarm } from './swarm.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth } from './track.js';
 import { Figure } from './bike.js';
@@ -30,9 +31,9 @@ export class Podium {
     this.cup = add([paint(new THREE.LatheGeometry(cup, 12).toNonIndexed(), gold), box(.2, .09, .2, 0, .045, 0, '#26302f'), box(.16, .04, .16, 0, .11, 0, '#c99a2e'), box(.12, .045, .004, 0, .045, .102, '#f3d98a'), ...[-1, 1].map((q) => paint(new THREE.TorusGeometry(.075, .014, 5, 10, Math.PI).rotateZ(-q * Math.PI / 2).translate(q * .14, .42, 0), '#c99a2e'))]); this.cup.scale.setScalar(1.25);
     this.bottles = this.riders.map((r) => { if (!r) return null; const m = add([paint(new THREE.CylinderGeometry(.052, .055, .22, 9).translate(0, .11, 0), '#20543a'), paint(new THREE.CylinderGeometry(.02, .052, .08, 9).translate(0, .26, 0), '#20543a'), paint(new THREE.CylinderGeometry(.021, .022, .09, 8).translate(0, .34, 0), '#e2b23a'), paint(new THREE.CylinderGeometry(.0565, .0565, .09, 9).translate(0, .11, 0), '#fff2d0')]); m.scale.setScalar(1.3); return m; });
     // foam, corks and paper
-    this.max = 1400; this.dust = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), this.max); this.dust.frustumCulled = false; this.dust.setColorAt(0, new THREE.Color()); this.root.add(this.dust); this.bits = []; this.cues = new Set(); this.due = 0; this.m4 = new THREE.Matrix4(); this.col = new THREE.Color();
+    this.max = 1400; this.dust = new Swarm(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), this.max); this.dust.frustumCulled = false; this.dust.setColorAt(0, new THREE.Color()); this.root.add(this.dust); this.bits = []; this.cues = new Set(); this.due = 0; this.m4 = new THREE.Matrix4(); this.col = new THREE.Color();
   }
-  dispose() { this.root.removeFromParent(); this.root.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.material?.map?.dispose(); }); }
+  dispose() { this.root.removeFromParent(); this.root.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); }); }
   /** the ground under a point of the scene, in its own space */
   floor(x, z) { const p = this.root.localToWorld(V(x, 0, z)); return this.track.surf(SPOT + z, clamp(x, -3, 3)) - this.root.position.y; }
   bit(kind, p, v, size, color, life) { if (this.bits.length < this.max) this.bits.push({ kind, p, v, size, color, life, age: 0, spin: Math.random() * 9 }); }
@@ -93,7 +94,7 @@ export class Podium {
       const fade = b.kind === 'foam' ? Math.min(1, (b.life - b.age) * 3) * (1 + b.age * .4) : Math.min(1, (b.life - b.age) * 2); if (b.kind === 'paper') { quat.setFromAxisAngle(axis, b.v.y ? b.age * 7 + b.spin : b.spin); sc.set(b.size, b.size * .12, b.size * .7).multiplyScalar(fade); } else { quat.identity(); sc.setScalar(b.size * fade); }
       this.dust.setMatrixAt(n, this.m4.compose(b.p, quat, sc)); this.dust.setColorAt(n++, this.col.set(b.color));
     }
-    this.dust.count = n; this.dust.instanceMatrix.needsUpdate = true; this.dust.instanceColor.needsUpdate = true;
+    this.dust.show(n); this.dust.instanceMatrix.needsUpdate = true; this.dust.instanceColor.needsUpdate = true;
   }
   /** wide for the introductions, close for the cup, back out of range of the champagne; and to one side once the results are up */
   camera(cam, card) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Swarm } from './swarm.js';
 import { clamp, lerp } from './track.js';
 import { PAL } from './world.js';
 import { FRAME } from './physics.js';
@@ -16,7 +17,7 @@ const rnd = (a = 1) => (Math.random() - .5) * 2 * a, CLODS = 620, DUST = 260, MA
 export class Ground {
   constructor(scene) {
     this.scene = scene; this.clods = Array.from({ length: CLODS }, () => ({ life: 0 })); this.ci = 0;
-    const white = new THREE.Color(1, 1, 1), many = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; o3.scale.setScalar(0); o3.updateMatrix(); for (let i = 0; i < n; i++) { m.setMatrixAt(i, o3.matrix); m.setColorAt(i, white); } scene.add(m); return m; };
+    const white = new THREE.Color(1, 1, 1), many = (geo, mat, n) => { const m = new Swarm(geo, mat, n); m.frustumCulled = false; o3.scale.setScalar(0); o3.updateMatrix(); for (let i = 0; i < n; i++) { m.setMatrixAt(i, o3.matrix); m.setColorAt(i, white); } scene.add(m); return m; };
     this.mesh = many(new THREE.DodecahedronGeometry(.03, 0).scale(1.2, .75, 1), new THREE.MeshLambertMaterial({ flatShading: true }), CLODS); this.mesh.castShadow = true;
     // dust: soft round sprites that swell and fade
     this.dust = Array.from({ length: DUST }, () => ({ life: 0 })); this.di = 0; const g = new THREE.BufferGeometry(); for (const [k, n] of [['position', 3], ['tint', 3], ['look', 2]]) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(DUST * n), n).setUsage(THREE.DynamicDrawUsage));
