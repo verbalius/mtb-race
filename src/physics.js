@@ -556,7 +556,7 @@ export function rub(rivals, dt, calm = false) {
     if (Math.abs(dd) < .4 && Math.abs(ds) > .3) back.v = Math.max(1.5, back.v - 3 * dt); // no room side by side: the one behind gives way
     if (calm || a.peace || b.peace || Math.abs(ds) > 1.1 || q * ((a.aim || 0) - (b.aim || 0)) < CONTACT.push) continue;
     a.fight = (a.fight ?? .3) - dt; if (a.fight > 0) continue; a.fight = .5 + a.rng() * .35;
-    const k = .45 + .5 * a.rng(), w = a.rng(); a.shove = -q * k; b.shove = q * k; a.balance -= 11 + 16 * w; b.balance -= 11 + 16 * (1 - w); a.dv -= q * .35 * k; b.dv += q * .35 * k;
+    const k = .45 + .5 * a.rng(), w = a.rng(); a.shove = -q * k; b.shove = q * k; a.scrap = b.scrap = k; a.balance -= 11 + 16 * w; b.balance -= 11 + 16 * (1 - w); a.dv -= q * .35 * k; b.dv += q * .35 * k;
     const loser = a.balance < b.balance ? a : b; if (loser.balance <= 0) { const other = loser === a ? b : a; drop(loser, loser === a ? -q : q); if (other.balance < 12) drop(other, other === a ? -q : q); }
   }
   return fell;

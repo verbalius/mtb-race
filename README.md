@@ -71,6 +71,8 @@ Or download `index.html` and open it. No server or internet needed.
 - `src/net.js`, `src/voice.js`, `src/online.js`, `src/remote.js`: browser connections, voice chat, the lobby and shared race, and friends' riders
 - The lobby says who can hear you. A voice call that gets lost is made again by itself, and you are told if the browser is blocking sound or your microphone is silent.
 - A starter's pistol fires when the countdown ends, and a bell at the finish line rings for the last lap (races of two laps or more).
+- The crowd claps, whistles, shouts, rings cowbells and sounds horns. Riders grunt when they shove each other, and get angry if it goes on. They yell when they fall, and brakes dragged for a while squeak now and then.
+- The menu shows a version code at the bottom, so you can tell whether a refresh gave you the newest copy.
 - `src/physics.js`: riding, gears, stamina, crashes, punctures, rivals
 - `src/world.js`, `src/bike.js`, `src/mechanic.js`, `src/weather.js`: rendering
 - `src/ground.js`: dirt, dust, splashes and tyre marks

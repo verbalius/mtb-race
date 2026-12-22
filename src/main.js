@@ -146,7 +146,7 @@ function handle(e) {
   if (e.type === 'rail' && e.k > .3) { hud.say('front wheel caught a root'); view.shake = Math.max(view.shake, .3 * e.k); }
   if (e.type === 'pass') { world.react('wild', e.sprint ? 1 : .35); if (e.sprint) hud.say(`flew past ${e.name}!`); }
   if (e.type === 'msg') hud.say(e.text); else if (e.type === 'crash') { hud.say(e.why, true, 2.2); burst(22, 3); view.shake = 1; } else if (e.type === 'puncture') { hud.say(e.wheel + ' puncture!', true); mechanics.forEach((m) => m.setTyre(opts[e.wheel])); view.shake = .5; burst(8, 2); } else if (e.type === 'rock') { view.shake = Math.max(view.shake, clamp(e.sev * .05, 0, .5)); burst(3, 1.5, PAL.stone); }
-  else if (e.type === 'wheel') { view.shake = Math.max(view.shake, .1 + .3 * e.k); if (e.first && e.k > .2) hud.say(e.mine ? `touched ${e.name}'s wheel` : `${e.name} clipped your wheel`); } else if (e.type === 'shoulder') view.shake = Math.max(view.shake, .18 * e.k); else if (e.type === 'splash') ground.splash(me); else if (e.type === 'land') { burst(Math.round(e.impact * 4), 1.4 + e.impact * .2); view.shake = Math.max(view.shake, clamp(e.impact * .06, 0, .5)); if (e.air > .45) hud.say(`${e.air.toFixed(1)} s air`); } else if (e.type === 'pickup') hud.say(e.kind === 'water' ? 'fresh bottle' : 'snack in the pocket'); else if (e.type === 'lap') hud.say(`${e.lap === me.laps - 1 ? 'last lap' : 'lap ' + (e.lap + 1)} · ${fmt(e.time)}`, true); else if (e.type === 'finish') finish();
+  else if (e.type === 'wheel') { view.shake = Math.max(view.shake, .1 + .3 * e.k); if (e.first && e.k > .2) hud.say(e.mine ? `touched ${e.name}'s wheel` : `${e.name} clipped your wheel`); } else if (e.type === 'shoulder') { view.shake = Math.max(view.shake, .18 * e.k); sound.scrap(e.k, 0); sound.scrap(e.k * .85, 1 + rivals.findIndex((r) => r.name === e.name), .14); } else if (e.type === 'splash') ground.splash(me); else if (e.type === 'land') { burst(Math.round(e.impact * 4), 1.4 + e.impact * .2); view.shake = Math.max(view.shake, clamp(e.impact * .06, 0, .5)); if (e.air > .45) hud.say(`${e.air.toFixed(1)} s air`); } else if (e.type === 'pickup') hud.say(e.kind === 'water' ? 'fresh bottle' : 'snack in the pocket'); else if (e.type === 'lap') hud.say(`${e.lap === me.laps - 1 ? 'last lap' : 'lap ' + (e.lap + 1)} · ${fmt(e.time)}`, true); else if (e.type === 'finish') finish();
 }
 
 /** second and third let you hear what they think of it, if you are close enough */
@@ -158,6 +158,8 @@ function lastLap(field, laps) {
   if (laps < 2) return; const with_ = who();
   for (const r of field) { if (rung.has(r) || r.dist < (laps - 1) * track.L) continue; const first = !rung.size; rung.add(r); if (!first && r !== with_) continue; const p = track.at(0, 0); world.ring(); sound.play('bell', { k: r === with_ ? 1 : clamp(1 - Math.hypot(with_.x - p.x, with_.z - p.z) / 130, 0, 1) }); }
 }
+/** riders shoving each other, and anyone who goes down, as heard from where you are */
+function scraps() { const w = who(); [me, ...rivals].forEach((r, i) => { if (watching && r === me) return; const near = r === w ? 1 : clamp(1.05 - Math.hypot(r.x - w.x, r.z - w.z) / 28, 0, 1), down = r.state === 'crash'; if (down && !r.yelled) sound.yell(near * (r === me ? 1 : .8), i); r.yelled = down; if (r.scrap) sound.scrap(r.scrap * near, i, (i % 2) * .16); r.scrap = 0; }); }
 function sim() {
   const env = weather.env, racing = mode === 'race' || mode === 'done';
   if (mode === 'count') { const b = Math.ceil(count); count -= DT; const n = Math.ceil(count); if (n !== b && n > 0 && n <= 3) { hud.say(String(n), true, .9); sound.play('beep'); } if (count <= 0) { hud.say('go', true, 1); sound.play('go'); mode = 'race'; } return; }
@@ -170,6 +172,7 @@ function sim() {
   // shoulder contact
   if (mode === 'race' && !me.finished && !me.kicked && me.laps * track.L - me.dist < 220) { me.kicked = true; hud.say('sprint for the line!', true); }
   if (racing) { for (const r of rivals) { const up = r.state !== 'crash'; contact(me, r, DT); if (r.remote && up && r.state === 'crash') { net.struck(r.slot, r.fallSide); r.state = r.net?.state || 'ride'; r.balance = 100; r.peace = 1.5; } } for (const r of rub(net?.on ? rivals.filter((r) => !r.remote) : rivals, DT, me.time < 6)) if (mode === 'race' && Math.abs(r.dist - me.dist) < 35) hud.say(`${r.name} goes down`); }
+  scraps();
   if (mode === 'race') { // passing someone: a sprint past brings the house down
     me.burst = me.sprinting ? 1.5 : (me.burst || 0) - DT;
     for (const r of rivals) { const g = me.dist - r.dist; r.passT = (r.passT ?? 0) - DT; if (g < -.4) r.led = true; else if (g > .6 && r.led) { r.led = false; if (me.time > 6 && r.passT <= 0 && me.state === 'ride' && r.state === 'ride' && !me.finished) { r.passT = 6; handle({ type: 'pass', name: r.name, sprint: me.burst > 0 }); } } }
@@ -185,7 +188,7 @@ function simWatch(env) {
   raceT += DT; const L = +opts.laps, tell = (r, t, big) => hud.say(t, big);
   for (const r of rivals) { const down = r.state === 'crash', done = r.finishTime != null, lap = Math.floor(r.dist / track.L); r.step(DT, env, raceT, L, rivals); r.time = raceT; if (r.finishTime != null && !done) { const n = rivals.filter((q) => q.finishTime != null).length; if (n === 1) { tell(r, `${r.name} wins!`, true); world.react('wild', 1); sound.play('finish', {}); } else if (n <= 3) { tell(r, `${r.name} takes ${n === 2 ? '2nd' : '3rd'}`); world.react('wild', .7); } }
     if (r.state === 'crash' && !down) fell(r); if (r === rivals[focus] && r.finishTime == null && Math.floor(r.dist / track.L) > lap && lap >= 0) { tell(r, lap + 2 === L ? 'last lap' : `lap ${lap + 2}`); world.react('wild', .5); } }
-  if (mode === 'race') lastLap(rivals, L); for (const r of rivals) feel(r, celebrate(r, rivals, L, DT), who()); for (const r of rub(rivals, DT, raceT < 6)) fell(r);
+  if (mode === 'race') lastLap(rivals, L); for (const r of rivals) feel(r, celebrate(r, rivals, L, DT), who()); for (const r of rub(rivals, DT, raceT < 6)) fell(r); scraps();
   if (mode === 'race') { const w = weather.tick(DT); if (w) hud.say('weather: ' + w); const first = Math.min(...rivals.map((r) => r.finishTime ?? 1e9)); if (rivals.every((r) => r.finishTime != null && raceT - r.finishTime > 3) || raceT - first > 30) results(); }
   const f = who(); for (const r of rivals) { const far = Math.hypot(r.x - f.x, r.z - f.z); if (far < 45) ground.tyres(track, r, DT, weather.wet, r === f ? 1 : .5 * (1 - far / 45)); }
 }

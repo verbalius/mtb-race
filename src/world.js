@@ -132,14 +132,25 @@ export class World {
       for (const [soup, mat] of [[ground, this.trailMat], [deck, this.deckMat]]) if (soup !== deck || T.flyovers.some((f) => [f.s0, f.s1].some((q) => { const k = T.wrap(q) / step; return k > r - chunk - 2 && k < r + 2; }))) { const m = soup.mesh(mat); m.receiveShadow = true; m.castShadow = true; this.scene.add(m); }
     }
   }
+  /** Many copies of one shape. They become ordinary geometry with the colours in it, like the ground: copies that get their colour separately turned black on some computers. Only spectators, who move, stay as copies. */
   inst(geo, mat, list, set, { cast = true, receive = false } = {}) {
     // split spatially so off-screen groups are culled
     const groups = new Map(); list.forEach((o) => { const k = Math.floor(o.x / 85) + ',' + Math.floor(o.z / 85); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); });
-    const o3 = new THREE.Object3D(), col = new THREE.Color();
+    const o3 = new THREE.Object3D(), col = new THREE.Color(), moving = mat === this.fanMat || mat === this.armMat, nm = new THREE.Matrix3(), { position: P, normal: N, color: K } = geo.attributes, n = P.count;
     for (const g of groups.values()) {
-      const m = new THREE.InstancedMesh(geo, mat, g.length); m.castShadow = cast; m.receiveShadow = receive;
-      g.forEach((o, i) => { o3.position.set(o.x, o.y ?? 0, o.z); o3.rotation.set(0, 0, 0); o3.scale.set(1, 1, 1); col.set('#ffffff'); set(o, o3, col); o3.updateMatrix(); m.setMatrixAt(i, o3.matrix); m.setColorAt(i, col); });
-      m.computeBoundingSphere(); this.scene.add(m);
+      const place = (o) => { o3.position.set(o.x, o.y ?? 0, o.z); o3.rotation.set(0, 0, 0); o3.scale.set(1, 1, 1); col.set('#ffffff'); set(o, o3, col); o3.updateMatrix(); }; let m;
+      if (moving) { m = new THREE.InstancedMesh(geo, mat, g.length); g.forEach((o, i) => { place(o); m.setMatrixAt(i, o3.matrix); m.setColorAt(i, col); }); }
+      else {
+        const p = new Float32Array(g.length * n * 3), q = new Int8Array(g.length * n * 4), c = new Uint16Array(q.length); let j = 0, h = 0; // small numbers: a forest is millions of corners
+        for (const o of g) { place(o); const e = o3.matrix.elements, a = nm.getNormalMatrix(o3.matrix).elements;
+          for (let i = 0; i < n; i++, j += 3, h += 4) {
+            const x = P.getX(i), y = P.getY(i), z = P.getZ(i), u = N.getX(i), v = N.getY(i), w = N.getZ(i); for (let k = 0; k < 3; k++) p[j + k] = e[k] * x + e[4 + k] * y + e[8 + k] * z + e[12 + k];
+            const nx = a[0] * u + a[3] * v + a[6] * w, ny = a[1] * u + a[4] * v + a[7] * w, nz = a[2] * u + a[5] * v + a[8] * w, l = 127 / (Math.hypot(nx, ny, nz) || 1); q[h] = Math.round(nx * l); q[h + 1] = Math.round(ny * l); q[h + 2] = Math.round(nz * l);
+            c[h] = Math.min(1, K.getX(i) * col.r) * 65535; c[h + 1] = Math.min(1, K.getY(i) * col.g) * 65535; c[h + 2] = Math.min(1, K.getZ(i) * col.b) * 65535;
+          } }
+        const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(p, 3)); for (const [name, a] of [['normal', q], ['color', c]]) b.setAttribute(name, new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(a, 4), 3, 0, true)); m = new THREE.Mesh(b, mat); // three numbers and a spare
+      }
+      m.castShadow = cast; m.receiveShadow = receive; if (moving) m.computeBoundingSphere(); else m.geometry.computeBoundingSphere(); this.scene.add(m);
     }
   }
   _trees() {
