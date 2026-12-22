@@ -1,10 +1,12 @@
 // Bike, tyres and pressure. Everything is relative to the default setup, which rides as "1.0".
 import { clamp, lerp } from './track.js';
 
+/** Frame geometry in metres and degrees: a cross-country race bike in size S4 / Large, the published numbers of the Specialized Epic 8 (low setting).
+ *  Both the drawn bike and the physics are built from it. The game's riders and bikes are drawn 1.18 times life size. */
+export const GEO = { scale: 1.18, head: 65.9, seat: 75.5, reach: .475, stack: .61, rear: .433, front: .777, drop: .042, offset: .044, travel: .12, wheel: .37 };
 export const BIKES = {
-  hardtail: { label: 'hardtail', kg: 9.2, power: 1.035, sprint: 1.04, rough: 1.4, steady: .92, note: 'Light and direct. Fastest uphill, beats you up on rocks.' },
-  full:     { label: 'full suspension', kg: 10.8, power: 1, rough: 1, steady: 1, note: 'The all-rounder. Calm on rough ground, still climbs well.' },
-  trail:    { label: 'trail bike', kg: 13.6, power: .97, rough: .66, steady: 1.18, note: 'Long travel for drops and rock gardens. Heavy on the climbs.' },
+  hardtail: { label: 'hardtail', travF: GEO.travel * GEO.scale, travR: .06, kg: 9.2, power: 1.035, sprint: 1.04, rough: 1.4, steady: .92, note: 'Light and direct. Fastest uphill, beats you up on rocks.' },
+  full:     { label: 'full suspension', travF: GEO.travel * GEO.scale, travR: GEO.travel * GEO.scale, kg: 10.8, power: 1, rough: 1, steady: 1, note: 'The all-rounder. Calm on rough ground, still climbs well.' },
 };
 // How the rear end moves. power / sprint: pedalling efficiency; rough: harshness, times brake or pedal while doing that; bob: how much it bounces under power
 export const SUSP = {
@@ -19,16 +21,20 @@ export const TYRES = {
   knobby: { label: 'knobby', kg: .82, roll: 1.18, dry: 1.04, wet: 1.12, mud: 1.25, tough: 1.15 },
 };
 export const PSI = 14.5038, PRESSURE = { min: 17 / PSI, max: 35 / PSI, base: 25 / PSI }; // set in whole psi
-export const DEFAULT = { bike: 'full', front: 'knobby', rear: 'semi', susp: 'horst', barF: PRESSURE.base, barR: PRESSURE.base };
+export const DEFAULT = { bike: 'full', front: 'knobby', rear: 'semi', susp: 'horst', barF: PRESSURE.base, barR: PRESSURE.base, post: 'dropper' };
+export const POSTS = {
+  dropper: { label: 'dropper', kg: 0, note: 'Saddle drops by itself on descents. Adds 0.55 kg.' },
+  fixed:   { label: 'fixed', kg: -.55, note: 'Lighter, but fast descents get very nervous.' },
+};
 const RIDER = 70;
 
-function raw({ bike, front, rear, susp, barF, barR }) {
+function raw({ bike, front, rear, susp, barF, barR, post }) {
   const b = BIKES[bike] || BIKES.full, u = bike === 'hardtail' ? { ...SUSP.horst, bob: 0 } : SUSP[susp] || SUSP.horst, f = TYRES[front] || TYRES.knobby, r = TYRES[rear] || TYRES.semi;
   const over = (bar) => (clamp(+bar || PRESSURE.base, PRESSURE.min, PRESSURE.max) - PRESSURE.base) / .6, xf = over(barF), xr = over(barR), pf = 1 - .1 * xf, pr = 1 - .1 * xr;
   const mix = (k) => f[k] * pf * .6 + r[k] * pr * .4; // the front tyre matters most in corners
   const flatF = .6 * Math.exp(-1.1 * xf) / f.tough, flatR = .4 * Math.exp(-1.1 * xr) / r.tough; // and meets the rocks first
   return {
-    kg: b.kg + f.kg + r.kg + u.kg, power: b.power * u.power, sprint: (b.sprint || 1) * u.sprint, brake: u.brake, pedal: u.pedal, bob: u.bob, steady: b.steady, rough: b.rough * u.rough * (1 + .08 * xf + .08 * xr),
+    travF: b.travF, travR: b.travR, kg: b.kg + f.kg + r.kg + u.kg + (POSTS[post] || POSTS.dropper).kg, power: b.power * u.power, sprint: (b.sprint || 1) * u.sprint, brake: u.brake, pedal: u.pedal, bob: u.bob, steady: b.steady, rough: b.rough * u.rough * (1 + .08 * xf + .08 * xr),
     roll: f.roll * .45 * (1 - .2 * xf) + r.roll * .55 * (1 - .2 * xr), dry: mix('dry'), wet: mix('wet'), mud: mix('mud'),
     drive: { dry: r.dry * pr, wet: r.wet * pr, mud: r.mud * pr }, // the rear tyre puts the power down
     lead: { dry: f.dry * pf, wet: f.wet * pf, mud: f.mud * pf }, // the front tyre holds the line
@@ -37,7 +43,7 @@ function raw({ bike, front, rear, susp, barF, barR }) {
 }
 const BASE = raw(DEFAULT);
 export function makeSetup(o = {}) {
-  const c = { ...DEFAULT, ...(o.bar ? { barF: o.bar, barR: o.bar } : null), ...o }, s = raw(c), out = { ...c, kg: s.kg, mass: 82 + s.kg - BASE.kg, power: s.power, sprint: s.sprint, brake: s.brake, pedal: s.pedal, bob: s.bob, steady: s.steady, frontShare: s.frontShare, drive: {}, lead: {} };
+  const c = { ...DEFAULT, ...(o.bar ? { barF: o.bar, barR: o.bar } : null), ...o }; if (!BIKES[c.bike]) c.bike = DEFAULT.bike; const s = raw(c), out = { ...c, travF: s.travF, travR: s.travR, dropper: c.post !== 'fixed', kg: s.kg, mass: 82 + s.kg - BASE.kg, power: s.power, sprint: s.sprint, brake: s.brake, pedal: s.pedal, bob: s.bob, steady: s.steady, frontShare: s.frontShare, drive: {}, lead: {} };
   for (const k of ['rough', 'roll', 'dry', 'wet', 'mud', 'puncture']) out[k] = s[k] / BASE[k];
   for (const k of ['dry', 'wet', 'mud']) { out.drive[k] = s.drive[k] / BASE.drive[k]; out.lead[k] = s.lead[k] / BASE.lead[k]; }
   return out;
@@ -47,5 +53,5 @@ export const gripOf = (g, wet, mud) => lerp(lerp(g.dry, g.wet, wet), g.mud, mud)
 export function ratings(o) {
   const s = makeSetup(o), pc = (v, lo, hi) => Math.round(clamp((v - lo) / (hi - lo), .04, 1) * 100);
   const climb = s.power / s.mass * 82 - s.roll * .1; // rolling drag is about a tenth of the effort uphill
-  return { kg: s.kg, pedal: pc(s.power * Math.sqrt(s.sprint), .94, 1.08), speed: pc(-s.roll, -1.45, -.4), climb: pc(climb, .78, 1.02), dry: pc(s.dry, .72, 1.12), wet: pc(s.wet, .45, 1.2), rough: pc(-s.rough, -1.7, -.5), puncture: pc(-Math.log(s.puncture), -1.2, 1.4) };
+  return { kg: s.kg, pedal: pc(s.power * Math.sqrt(s.sprint), .94, 1.08), speed: pc(-s.roll, -1.45, -.4), climb: pc(climb, .78, 1.02), dry: pc(s.dry, .72, 1.12), wet: pc(s.wet, .45, 1.2), down: pc((s.dropper ? 1 : .35) * s.steady / s.rough, .1, 1.5), rough: pc(-s.rough, -1.7, -.5), puncture: pc(-Math.log(s.puncture), -1.2, 1.4) };
 }

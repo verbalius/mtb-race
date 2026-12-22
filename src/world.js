@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, noise, makeRng, smooth } from './track.js';
+import { clamp, lerp, noise, makeRng, smooth, RUT } from './track.js';
 
 const C = (h) => new THREE.Color(h);
 export const PAL = {
@@ -22,7 +22,7 @@ class Soup { // coloured triangle soup, flat shaded
   tri(a, b, c, col) { this.p.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) this.c.push(col.r, col.g, col.b); }
   mesh(mat) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.computeVertexNormals(); return new THREE.Mesh(g, mat); }
 }
-function label(text, { bg = '#f6f1e4', fg = '#20302f', w = 256, h = 96, size = 46 } = {}) {
+export function label(text, { bg = '#f6f1e4', fg = '#20302f', w = 256, h = 96, size = 46 } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
   x.fillStyle = bg; x.fillRect(0, 0, w, h); x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle';
   do { x.font = `600 ${size}px "Avenir Next", "Segoe UI", sans-serif`; size -= 2; } while (x.measureText(text).width > w * .88 && size > 10);
@@ -34,7 +34,7 @@ export class World {
     this.root = scene; this.scene = new THREE.Group(); scene.add(this.scene); this.t = track; this.rng = makeRng(42); this.theme = track.course.theme; applyTheme(this.theme);
     this.fade = { value: new THREE.Vector3(0, 0, -10) };
     this.groundMat = flat(); this.trailMat = flat(); this.propMat = flat(); this.rockMat = flat(); this.treeMat = this._fading(flat()); this.deckFade = { value: new THREE.Vector3() }; this.deckMat = this._fading(flat(), this.deckFade); this.deckMat.side = THREE.DoubleSide; this.fans = { rider: { value: new THREE.Vector3(1e5, 0, 0) }, t: { value: 0 }, mood: { value: new THREE.Vector2() } }; this.gasp = this.wild = { t: -99, k: 0 }; this.fanMat = this._cheering(flat(), false); this.armMat = this._cheering(flat(), true);
-    this._terrain(); this._ribbon(); this._trees(); this._rocks(); this._roots(); this._puddles(); this._ruts(); this._bridge(); this._flyover(); this._logs(); this._landmarks(); this._venue(); this._far();
+    this._terrain(); this._ribbon(); this._trees(); this._rocks(); this._litter(); this._roots(); this._puddles(); this._bridge(); this._flyover(); this._logs(); this._landmarks(); this._venue(); this._far();
   }
   dispose() { this.scene.removeFromParent(); this.scene.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); }
   /** Spectators near the rider hop, and their arms (which hang from the shoulder) go up and wave */
@@ -95,7 +95,8 @@ void main() {
     const sh = [.5, 1.3, 2.4, 4]; const all = [...sh.map((v) => ['s', -v]).reverse(), ...cols, ...sh.map((v) => ['s', v])];
     const row = (r) => {
       const s = r === rows ? 0 : r * step, W = T.width(s);
-      return { s, W, v: all.map(([k, v]) => { const d = k === 'w' ? v * W : Math.sign(v) * (W + Math.abs(v)), p = T.at(s, d), edge = Math.abs(v) === 4 && k === 's'; let y = k === 'w' ? T.surf(s, d, false) : T.heightAt(s, d, p.x, p.z); return { p: [p.x, edge ? y - .25 : y, p.z], d }; }) };
+      const groove = Math.min(1, T.samp(T.rutM, s) * 4), [g1, g2] = T.rutLines(s), fit = groove && [-W, ...[-RUT.lip, -RUT.floor, 0, RUT.floor, RUT.lip].map((q) => g2 + q), (g1 + g2) / 2, ...[-RUT.lip, -RUT.floor, 0, RUT.floor, RUT.lip].map((q) => g1 + q), W]; // the mesh lines up with the walls of the ruts
+      return { s, W, groove, v: all.map(([k, v], c) => { const d = k === 'w' ? lerp(v * W, fit ? fit[c - 4] : 0, groove) : Math.sign(v) * (W + Math.abs(v)), p = T.at(s, d), edge = Math.abs(v) === 4 && k === 's'; let y = k === 'w' ? T.surf(s, d) : T.heightAt(s, d, p.x, p.z); return { p: [p.x, edge ? y - .25 : y, p.z], d }; }) };
     };
     const col = new THREE.Color(), chunk = 90; let prev = row(0);
     for (let r = 0; r < rows;) {
@@ -111,7 +112,7 @@ void main() {
               const wood = high || T.samp(T.bridgeM, s) > .4, steps = T.inFeature('steps', s), slab = drop && drop.h > 1.6;
               if (wood || (drop && !slab)) col.copy(Math.floor(s / .5) % 2 ? PAL.wood : PAL.wood2);
               else if (slab || steps) col.copy(PAL.stone).lerp(PAL.stone2, .5 + tone * .5);
-              else { col.copy(PAL.dirt).lerp(PAL.dirt2, .35 + tone * .45 + (jump ? .25 : 0)).lerp(PAL.mud, mud * .75).lerp(PAL.stone, rock * (.55 + tone * .3)); if (zone) col.lerp(PAL.white, .12); const lip = jump && s - jump.s0 - jump.up; if (jump && lip > -.55 && lip <= 0) col.lerp(PAL.white, .75); col.multiplyScalar(1 - .3 * Math.abs(T.samp(T.berm, s)) * clamp(-d * Math.sign(T.samp(T.berm, s)) / W, 0, 1)); }
+              else { col.copy(PAL.dirt).lerp(PAL.dirt2, .35 + tone * .45 + (jump ? .25 : 0)).lerp(PAL.mud, mud * .75).lerp(PAL.stone, rock * (.55 + tone * .3)); if (zone) col.lerp(PAL.white, .12); if (prev.groove) { const near = Math.min(...T.rutLines(s).map((q) => Math.abs(d - q))), m = T.samp(T.rutM, s); if (near < RUT.floor) col.lerp(PAL.mud, .85 * m).multiplyScalar(1 - .3 * m); else if (near < RUT.lip) col.lerp(PAL.mud, .55 * m).multiplyScalar(1 - .1 * m); } const lump = T.chop.find((q) => s > q.s0 && s < q.s1); if (lump) col.lerp(PAL.dirt2, .5).multiplyScalar(.78 + .36 * T.chopAt(s, d) / lump.h); const lip = jump && s - jump.s0 - jump.up; if (jump && lip > -.55 && lip <= 0) col.lerp(PAL.white, .75); col.multiplyScalar(1 - .3 * Math.abs(T.samp(T.berm, s)) * clamp(-d * Math.sign(T.samp(T.berm, s)) / W, 0, 1)); }
               if (!wood && T.paved.some(([a, b]) => s >= a && s <= b)) col.set('#8b8e90').multiplyScalar(.95 + tone * .04);
               if (bob) { const u = Math.abs(d) / W, bk = T.samp(T.berm, s); if (bk && -d * Math.sign(bk) > W * .25 || u > .8) col.set(Math.floor(s / 3) % 2 ? '#e8edf0' : '#d3dde3'); } // concrete walls, like the sliding track
               if (drop && s > drop.s1 - .55) col.copy(d * drop.safe > .5 ? PAL.grass[1] : PAL.red); // red lip: sheer, green lip: roll-down
@@ -137,44 +138,81 @@ void main() {
     }
   }
   _trees() {
-    const cone = (r, h, y, c) => paint(new THREE.ConeGeometry(r, h, 6).translate(0, y, 0), c), trunk = (r, h, c) => paint(new THREE.CylinderGeometry(r * .7, r, h, 5).translate(0, h / 2, 0), c);
-    const blob = (r, x, y, z, c) => paint(new THREE.IcosahedronGeometry(r, 0).rotateY(x * 3).scale(1, 1.12, 1).translate(x, y, z), c);
-    const pine = mergeGeometries([trunk(.24, 1.8, '#6b4a35'), cone(1.75, 2.9, 2.7, '#e2e2e2'), cone(1.35, 2.6, 4.3, '#f0f0f0'), cone(.9, 2.3, 5.9, '#ffffff')]);
-    const leaf = mergeGeometries([trunk(.2, 3, '#d9cdb8'), blob(1.5, 0, 4, 0, '#f0f0f0'), blob(1.05, .85, 3.3, .35, '#dcdcdc'), blob(1, -.65, 4.9, -.3, '#ffffff')]);
-    const tall = mergeGeometries([trunk(.2, 6.2, '#7a5540'), cone(1.1, 2.3, 5.4, '#e2e2e2'), cone(.88, 2.1, 6.8, '#f0f0f0'), cone(.6, 1.9, 8.1, '#ffffff')]);
+    const trunk = (r, h, c) => paint(new THREE.CylinderGeometry(r * .62, r, h, 6).translate(0, h / 2, 0), c), rt = makeRng(5);
+    /** a skirt of drooping branches: a star-shaped cone whose points hang lower and catch the light */
+    const skirt = (r, h, y, n, tone) => { const p = [], c = [], top = [0, y + h / 2, 0], ring = Array.from({ length: n * 2 }, (_, i) => { const a = i / (n * 2) * Math.PI * 2 + y, tip = i % 2, q = r * (tip ? .92 + rt() * .2 : .6 + rt() * .08); return [Math.sin(a) * q, y - h / 2 + (tip ? -.12 * h - rt() * .1 : .1 * h), Math.cos(a) * q]; }); ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], t = tone * (i % 2 ? .93 : 1.04) * (.96 + rt() * .08); p.push(...top, ...a, ...b, ...b, ...a, 0, y - h * .22, 0); for (let k = 0; k < 6; k++) { const q = Math.min(1, t * (k > 2 ? .6 : k ? 1.05 : .9)); c.push(q, q, q); } }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; };
+    const blob = (r, x, y, z, tone) => { const g = new THREE.IcosahedronGeometry(r, 1), a = g.attributes.position; for (let i = 0; i < a.count; i++) { const k = 1 + .15 * noise(a.getX(i) * 2.1 / r + x * 5, a.getZ(i) * 2.1 / r + a.getY(i) * 1.7 / r); a.setXYZ(i, a.getX(i) * k + x, a.getY(i) * k * 1.06 + y, a.getZ(i) * k + z); } g.computeVertexNormals(); const q = paint(g, '#ffffff'), c = q.attributes.color; for (let i = 0; i < c.count; i += 3) { const h = (a.getY(i) + a.getY(i + 1) + a.getY(i + 2)) / 3 - y, t = Math.min(1, tone * (.86 + .16 * h / r + rt() * .09)); for (let k = 0; k < 3; k++) c.setXYZ(i + k, t, t, t); } return q; };
+    const limb = (a, b, w, c) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), g = new THREE.CylinderGeometry(w * .5, w, d.length(), 4); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); return paint(g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), c); };
+    const flare = (r, c) => [0, 2.1, 4.2].map((a) => limb([Math.sin(a) * r * 1.9, -.05, Math.cos(a) * r * 1.9], [Math.sin(a) * r * .4, .55, Math.cos(a) * r * .4], r * .45, c));
+    const pineT = mergeGeometries([trunk(.24, 2, '#6b4a35'), ...flare(.24, '#5f4230')]), pine = mergeGeometries([skirt(1.8, 1.9, 2.1, 6, .84), skirt(1.55, 1.8, 3.2, 6, .9), skirt(1.25, 1.7, 4.3, 5, .95), skirt(.92, 1.6, 5.4, 5, 1), skirt(.55, 1.5, 6.5, 4, 1)]);
+    const leafT = mergeGeometries([trunk(.2, 3.1, '#d9cdb8'), ...flare(.2, '#c9bca6'), limb([0, 2, 0], [.85, 3.2, .35], .08, '#cfc2ac'), limb([0, 2.3, 0], [-.7, 3.5, -.4], .08, '#cfc2ac'), box(.24, .07, .06, 0, 1.1, .17, '#6d6458'), box(.2, .06, .06, .05, 1.9, -.15, '#6d6458')]), leaf = mergeGeometries([blob(1.4, 0, 4.1, 0, .96), blob(1, .95, 3.4, .4, .88), blob(.95, -.85, 3.7, -.35, .9), blob(.95, -.45, 5.1, .1, 1)]);
+    const tallT = mergeGeometries([trunk(.2, 6.4, '#7a5540'), ...flare(.2, '#6b4a38'), ...[[2.4, .4], [3.1, 2.6], [3.7, 4.6]].map(([y, a]) => limb([0, y, 0], [Math.sin(a) * .62, y + .1, Math.cos(a) * .62], .035, '#5f4636'))]), tall = mergeGeometries([skirt(1.2, 1.7, 4.9, 6, .86), skirt(1, 1.6, 5.9, 5, .92), skirt(.78, 1.5, 6.9, 5, .97), skirt(.5, 1.5, 7.9, 4, 1)]);
     const pineC = ['#2f6152', '#3d7358', '#4d7f55', '#295349'].map(C), leafC = (this.theme.leaves || ['#e39038', '#efb648', '#d65f38', '#a9b14c', '#e7a33e', '#c44b36']).map(C), up = this.t.trees;
     const set = (pal) => (o, m, c) => { m.position.y -= .15; m.rotation.y = o.rot; m.scale.setScalar(o.h); m.scale.y *= .9 + o.tint * .3; c.copy(pal[Math.floor(o.tint * pal.length)]); };
     this.inst(pine, this.treeMat, up.filter((t) => t.kind === 'pine'), set(pineC)); this.inst(tall, this.treeMat, up.filter((t) => t.kind === 'tall'), set(pineC)); this.inst(leaf, this.treeMat, up.filter((t) => t.kind === 'leaf'), set(leafC));
+    const wood = (o, m, c) => { set(pineC)(o, m, c); c.setScalar(.86 + o.tint * .2); }; for (const [g, kind] of [[pineT, 'pine'], [tallT, 'tall'], [leafT, 'leaf']]) this.inst(g, this.treeMat, up.filter((t) => t.kind === kind), wood);
     // undergrowth close to the trail
     const T = this.t, r = this.rng, tufts = [], bush = [];
     for (let i = 0; i < 3400; i++) { const s = r() * T.L, d = (r() < .5 ? -1 : 1) * (T.width(s) + .35 + r() * r() * 13), p = T.at(s, d), q = T.nearest(p.x, p.z); if (Math.abs(q.d) < T.width(q.s) + .25 || T.zoneAt(q.s)) continue; const o = { x: p.x, z: p.z, y: T.ground(p.x, p.z, q.s), k: r(), rot: r() * 6 }; (r() < .1 && Math.abs(q.d) > T.width(q.s) + 1.6 ? bush : tufts).push(o); }
-    const blade = mergeGeometries([[0, 0, .3], [.14, .05, -.4], [-.1, .1, .1]].map(([x, z, t]) => paint(new THREE.ConeGeometry(.07, .5, 3).rotateZ(t).translate(x, .22, z), '#ffffff')));
+    const blade = mergeGeometries([[0, 0, .3, .5], [.14, .05, -.42, .42], [-.1, .1, .12, .56], [.05, -.12, -.15, .46], [-.15, -.06, .5, .38], [.02, .15, -.6, .34]].map(([x, z, t, h], i) => paint(new THREE.ConeGeometry(.045, h, 3).rotateZ(t).rotateY(i).translate(x, h * .42, z), i % 2 ? '#ffffff' : '#dcdcdc')));
     this.inst(blade, this.propMat, tufts, (o, m, c) => { m.rotation.y = o.rot; m.scale.setScalar(.7 + o.k * .9); c.copy(PAL.grass[Math.floor(o.k * 4)]).multiplyScalar(.95); if (o.k > .93) c.set('#e8663f'); }, { cast: false });
-    this.inst(paint(new THREE.IcosahedronGeometry(.6, 0).scale(1, .75, 1).translate(0, .3, 0), '#ffffff'), this.propMat, bush, (o, m, c) => { m.rotation.y = o.rot; m.scale.setScalar(.6 + o.k * .8); c.set(['#5f8048', '#7d9449', '#c98a3b', '#b5573a'][Math.floor(o.k * 4)]); });
+    this.inst(mergeGeometries([blob(.5, 0, .32, 0, 1), blob(.34, .42, .22, .15, .92), blob(.3, -.32, .2, -.28, .88)]), this.propMat, bush, (o, m, c) => { m.rotation.y = o.rot; m.scale.setScalar(.6 + o.k * .8); c.set(['#5f8048', '#7d9449', '#c98a3b', '#b5573a'][Math.floor(o.k * 4)]); });
+  }
+  /** Small things close to the trail: ferns, flowers, mushrooms, fallen twigs, and loose stones on the riding line. Only for looks. */
+  _litter() {
+    const T = this.t, r = makeRng(77), spots = (n, lo, hi, keep = () => true) => { const o = []; for (let i = 0; i < n; i++) { const s = r() * T.L, W = T.width(s), d = (r() < .5 ? -1 : 1) * (W * lo + hi * r() ** 1.6), woods = T.forest.some(([a, b]) => s > a && s < b); if (T.samp(T.bridgeM, s) > .1 || T.deck(s) > .05 || T.zoneAt(s) || !keep(s, woods)) continue; const p = T.at(s, d), inside = Math.abs(d) < W; if (!inside && !T.free(p.x, p.z, s, .2)) continue; o.push({ x: p.x, z: p.z, y: inside ? T.surf(s, d) : T.ground(p.x, p.z, s), k: r(), rot: r() * 6.28 }); } return o; };
+    const dull = (o, m, c) => { m.rotation.set(o.rot, o.rot * 2, 0); m.scale.setScalar(.35 + o.k * o.k * 1.1); c.copy(PAL.stone).lerp(o.k > .5 ? PAL.dirt2 : PAL.stone2, .4); }, stand = (lo, hi) => (o, m) => { m.rotation.y = o.rot; m.scale.setScalar(lerp(lo, hi, o.k)); };
+    this.inst(paint(new THREE.TetrahedronGeometry(.05, 0).scale(1, .7, 1.2), '#ffffff'), this.rockMat, [...spots(2600, 0, 1.7, (s) => !T.paved.some(([a, b]) => s > a && s < b)), ...spots(1500, 1, .9)], dull, { cast: false, receive: true });
+    const frond = Array.from({ length: 7 }, (_, i) => paint(new THREE.ConeGeometry(.075, .62, 3).scale(1, 1, .3).translate(0, .31, 0).rotateX(.95 + (i % 2) * .22).rotateY(i * .9), i % 2 ? '#5f8a48' : '#74a052')); this.inst(mergeGeometries(frond), this.propMat, spots(900, 1.25, 5, (s, w) => w || r() < .25), stand(.7, 1.5), { cast: false });
+    const flower = mergeGeometries([box(.015, .3, .015, 0, .15, 0, '#6f9150'), paint(new THREE.ConeGeometry(.055, .05, 5).rotateX(Math.PI).translate(0, .32, 0), '#ffffff'), box(.03, .03, .03, 0, .345, 0, '#efb648'), box(.015, .2, .015, .09, .1, .05, '#6f9150'), paint(new THREE.ConeGeometry(.045, .04, 5).rotateX(Math.PI).translate(.09, .22, .05), '#ffffff')]);
+    this.inst(flower, this.propMat, spots(900, 1.2, 8, (s, w) => !w), (o, m, c) => { m.rotation.y = o.rot; m.scale.setScalar(.8 + o.k * .7); c.set(['#fff8ea', '#f3d35b', '#b99ad6', '#ee8f7c'][Math.floor(o.k * 4)]); }, { cast: false });
+    const shroom = (x, z, h) => [paint(new THREE.CylinderGeometry(.018, .026, h, 5).translate(x, h / 2, z), '#f1e8d6'), paint(new THREE.ConeGeometry(.07, .06, 7).translate(x, h + .015, z), '#c4573c')]; this.inst(mergeGeometries([...shroom(0, 0, .13), ...shroom(.1, .05, .09), ...shroom(-.05, .09, .07)]), this.propMat, spots(260, 1.25, 3, (s, w) => w), stand(.8, 1.5), { cast: false });
+    const twig = mergeGeometries([paint(new THREE.CylinderGeometry(.012, .022, .9, 4).rotateZ(Math.PI / 2), '#7a5b43'), paint(new THREE.CylinderGeometry(.007, .013, .34, 4).rotateZ(1).translate(.2, 0, .1).rotateY(.5), '#7a5b43')]); this.inst(twig, this.propMat, spots(520, .9, 3, (s, w) => w || r() < .3), (o, m) => { m.position.y += .02; m.rotation.y = o.rot; m.scale.setScalar(.5 + o.k * .8); }, { cast: false });
   }
   _rocks() {
-    const T = this.t, r = this.rng, geo = paint(new THREE.DodecahedronGeometry(1, 0), '#ffffff');
+    const T = this.t, r = this.rng, stoneGeo = (seed, trail) => { // chipped boulder: a rounded block with a few flat faces knocked off and lichen on top
+      const g = new THREE.IcosahedronGeometry(1, trail ? 2 : 1), a = g.attributes.position, cuts = Array.from({ length: 5 }, (_, i) => new THREE.Vector3(noise(i * 3.1, seed), noise(i * 2.3 + 9, seed) + .15, noise(i * 4.7 + 5, seed)).normalize()), v = new THREE.Vector3();
+      for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); v.multiplyScalar(trail ? .965 + .035 * noise(v.x * 1.7 + seed, v.z * 1.7 + v.y * 1.3) : 1 + .16 * noise(v.x * 1.7 + seed, v.z * 1.7 + v.y * 1.3)); for (const n of cuts) { const over = v.dot(n) - (trail ? .93 : .8); if (over > 0) v.addScaledVector(n, -over); } a.setXYZ(i, v.x, trail && v.y < 0 ? v.y * 3 : v.y, v.z); }
+      const q = paint(g, '#ffffff'), c = q.attributes.color, p = q.attributes.position; for (let i = 0; i < c.count; i += 3) { const h = Math.max(-1, (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3), t = clamp(.86 + h * .14 + noise(i, seed) * .06, 0, 1), moss = h > .5 && noise(i * .7, seed + 3) > .25; for (let k = 0; k < 3; k++) c.setXYZ(i + k, t * (moss ? .8 : 1), t * (moss ? .9 : 1), t * (moss ? .62 : 1)); } q.computeVertexNormals(); return q;
+    }, stones = [2, 11, 23].map((q) => stoneGeo(q)), solid = [2, 11, 23].map((q) => stoneGeo(q, true)); // rocks on the trail keep strictly inside the dome the physics uses
     const tint = (c, k) => c.copy(PAL.stone).lerp(PAL.stone2, k).multiplyScalar(1.05);
-    this.inst(geo, this.rockMat, T.rocks.map((o) => ({ ...o, y: T.surf(o.s, clamp(o.d, -T.width(o.s), T.width(o.s))) })), (o, m, c) => { m.rotation.set(o.rot, o.rot * 2, 0); m.scale.set(o.r, o.h, o.r); m.position.y += o.h * .25; tint(c, (o.rot * 3) % 1); }, { receive: true });
+    solid.forEach((geo, n) => this.inst(geo, this.rockMat, T.rocks.filter((o, i) => !o.sharp && i % 3 === n).map((o) => ({ ...o, y: T.rockY(o) })), (o, m, c) => { m.rotation.set(0, o.rot * 2, 0); m.scale.set(o.r, o.h, o.r); tint(c, (o.rot * 3) % 1); }, { receive: true }));
+    // sharp ones: split slate, dark with pale broken edges. Every corner lies on the cone the physics uses.
+    const shard = (seed) => { const S = new Soup(), at = (a, q, y) => [Math.cos(a) * q, y, Math.sin(a) * q], tone = (k) => new THREE.Color('#4b515e').lerp(new THREE.Color('#c3c8cf'), k);
+      const spike = (cx, cz, q, top, n, turn) => { for (let i = 0; i < n; i++) { const a = turn + i / n * 6.283, b = turn + (i + 1) / n * 6.283, w = (j) => 1 - .22 * Math.abs(noise((j % n) * 2.3, seed)), A = at(a, q * w(i), -.5), B = at(b, q * w(i + 1), -.5), ma = at(a, q * w(i) * .62, top * .3), mb = at(b, q * w(i + 1) * .62, top * .3), sh = (v) => [v[0] + cx, v[1], v[2] + cz], tip = [cx, top, cz], k = .12 + .3 * Math.abs(noise(i * 3.7, seed + 5)); S.tri(sh(A), sh(ma), sh(B), tone(k * .5)); S.tri(sh(B), sh(ma), sh(mb), tone(k * .6)); S.tri(sh(ma), tip, sh(mb), tone(i % 3 ? k : .85)); } };
+      spike(0, 0, .64, 1, 5, seed); spike(.44, .08, .48, .52, 4, seed + 1); spike(-.22, -.4, .46, .5, 4, seed + 2); spike(-.26, .34, .42, .42, 4, seed + 4); return S.mesh(this.rockMat).geometry; };
+    [3, 8].map(shard).forEach((geo, n) => this.inst(geo, this.rockMat, T.rocks.filter((o, i) => o.sharp && i % 2 === n).map((o) => ({ ...o, y: T.rockY(o) })), (o, m, c) => { m.rotation.set(0, o.rot, 0); m.scale.set(o.r, o.h, o.r); c.setScalar(1); }, { receive: true }));
     const deco = []; for (let i = 0; i < 420; i++) { const s = r() * T.L, rk = T.samp(T.rockM, s), d = (r() < .5 ? -1 : 1) * (T.width(s) + 1.7 + r() * (rk > .3 ? 5 : 22)), p = T.at(s, d), q = T.nearest(p.x, p.z); if (Math.abs(q.d) < T.width(q.s) + 1.5 || T.zoneAt(q.s) || (rk < .3 && r() < .5)) continue; const o = { x: p.x, z: p.z, y: T.ground(p.x, p.z, q.s), k: r() * (T.nearest(p.x, p.z).s < 60 ? .5 : 1), rot: r() * 6 }; deco.push(o); const size = .3 + o.k * o.k * 1.1; if (size > .5) T.addSolid(o.x, o.z, size + .2, 'boulder'); }
-    this.inst(geo, this.rockMat, deco, (o, m, c) => { m.rotation.set(o.rot, o.rot, 0); const q = .3 + o.k * o.k * 1.1; m.scale.set(q, q * .8, q * 1.15); tint(c, o.k); }, { receive: true });
+    stones.forEach((geo, n) => this.inst(geo, this.rockMat, deco.filter((_, i) => i % 3 === n), (o, m, c) => { m.rotation.set((o.rot % .4) - .2, o.rot, 0); const q = .3 + o.k * o.k * 1.1; m.scale.set(q, q * .8, q * 1.15); tint(c, o.k); }, { receive: true }));
   }
+  /** Each root is one bent, knuckled limb: worn pale on top where tyres polish it, dark at the sides, with side shoots, and its ends diving into the soil. */
   _roots() {
-    const T = this.t, seg = paint(new THREE.CylinderGeometry(1, 1, 1, 5).rotateZ(Math.PI / 2), '#ffffff'), list = [];
-    for (const o of T.roots) { const n = 4; for (let i = 0; i < n; i++) { const a = -o.len / 2 + (o.len * i) / n, b = a + o.len / n, pt = (q, k) => { const wob = Math.sin(k * 2.3 + o.s) * .1, s = o.s + Math.tan(o.ang) * q + wob, d = o.d + q, p = T.at(s, d); return new THREE.Vector3(p.x, T.heightAt(s, d, p.x, p.z) + o.r * .35, p.z); }; const A = pt(a, i), B = pt(b, i + 1); list.push({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: (A.z + B.z) / 2, A, B, r: o.r * (1.25 - Math.abs(i - 1.5) * .25) }); } }
-    for (const o of T.rails) { const n = Math.round(o.len / .5), pt = (x) => { const s = o.s + x, d = T.railD(o, x), p = T.at(s, d); return new THREE.Vector3(p.x, T.surf(T.wrap(s), d) + o.r * .5, p.z); };
-      for (let i = 0; i < n; i++) { const A = pt(-o.len / 2 + o.len * i / n), B = pt(-o.len / 2 + o.len * (i + 1) / n), t = Math.abs((i + .5) / n * 2 - 1); list.push({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: (A.z + B.z) / 2, A, B, r: o.r * (1.25 - t * t * .7), pale: true }); } }
-    const X = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3(); this.rootMat = flat();
-    this.inst(seg, this.rootMat, list, (o, m, c) => { v.copy(o.B).sub(o.A); m.scale.set(v.length() * 1.08, o.r, o.r); m.quaternion.setFromUnitVectors(X, v.normalize()); c.copy(PAL.root).multiplyScalar(.9 + this.rng() * .3); if (o.pale) c.lerp(PAL.wood, .62); }, { receive: true });
+    const T = this.t, rnd = makeRng(61), soups = new Map(), v = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), soil = PAL.mud.clone().multiplyScalar(.72), bark = PAL.root.clone().lerp(PAL.dirt2, .35).multiplyScalar(.85), worn = PAL.root.clone().lerp(PAL.dirt, .72); this.rootMat = flat();
+    const on = (s, d, lift) => { s = T.wrap(s); const p = T.at(s, d); return new THREE.Vector3(p.x, (Math.abs(d) <= T.width(s) ? T.surf(s, d) : T.heightAt(s, d, p.x, p.z)) + lift, p.z); };
+    /** sweep a lumpy tube along pts; rad(t) is its thickness at t = 0..1 */
+    const limb = (soup, pts, rad, pale, seed, skirt) => {
+      const K = 7, rings = pts.map((p, i) => {
+        v.copy(pts[Math.min(i + 1, pts.length - 1)]).sub(pts[Math.max(i - 1, 0)]).normalize(); side.crossVectors(Y, v).normalize(); up.crossVectors(v, side); const R = rad(i / (pts.length - 1)) * (1 + .1 * noise(i * .9 + seed, seed));
+        return { R, l: [p.x + side.x * R * 2.1, p.y - R * .28, p.z + side.z * R * 2.1], r: [p.x - side.x * R * 2.1, p.y - R * .28, p.z - side.z * R * 2.1], c: [p.x, p.y + R * .25, p.z], v: Array.from({ length: K }, (_, k) => { const a = k / K * Math.PI * 2 + .22, q = R * (.95 + .1 * noise(k * 1.7 + seed, i * .8)), x = Math.sin(a) * q * 1.12, y = Math.cos(a) * q * .92; return [p.x + side.x * x + up.x * y, p.y + side.y * x + up.y * y, p.z + side.z * x + up.z * y]; }) };
+      });
+      for (let i = 0; i < rings.length - 1; i++) { const A = rings[i], B = rings[i + 1], ring = .9 + .2 * noise(i * 1.3, seed + 7);
+        if (skirt) for (const [a, b, f] of [[A.l, B.l, 1], [A.r, B.r, 0]]) { col.copy(soil).multiplyScalar(ring); f ? (soup.tri(a, B.c, A.c, col), soup.tri(a, b, B.c, col)) : (soup.tri(a, A.c, B.c, col), soup.tri(a, B.c, b, col)); } // soil banked up against it
+        for (let k = 0; k < K; k++) { const n = (k + 1) % K, top = Math.max(0, Math.cos((k + .5) / K * Math.PI * 2 + .22)); col.copy(bark).lerp(worn, top * (pale ? 1 : .72)).multiplyScalar(ring * (.92 + rnd() * .16)); soup.tri(A.v[k], B.v[k], B.v[n], col); soup.tri(A.v[k], B.v[n], A.v[n], col); } }
+    };
+    const grow = (o, pale) => {
+      const s0 = o.s, r = o.r, [a, b] = T.rootRun(o), at = (q) => T.rootAt(o, q), key = Math.floor(s0 / 60); if (!soups.has(key)) soups.set(key, new Soup()); const soup = soups.get(key), n = Math.max(6, Math.round((b - a) / .22)), seed = rnd() * 90;
+      const pts = Array.from({ length: n + 1 }, (_, i) => { const t = i / n, [s, d] = at(a + (b - a) * t); return on(s, d, T.rootLie(o, t, b - a).y); }); limb(soup, pts, (t) => T.rootLie(o, t, b - a).rad, pale, seed, true);
+      for (let m = 1 + Math.floor(rnd() * 2.6); m > 0; m--) { // side shoots
+        const q = a + (b - a) * (.18 + rnd() * .64), [s, d] = at(q), [s2, d2] = at(q + .1), dir = Math.atan2(d2 - d, s2 - s) + (rnd() < .5 ? -1 : 1) * (.55 + rnd() * .5), len = .35 + rnd() * .65, bend = (rnd() - .5) * 1.6, w = T.rootLie(o, (q - a) / (b - a), b - a).rad * (.45 + rnd() * .22); if (w < .016) continue;
+        limb(soup, Array.from({ length: 6 }, (_, i) => { const t = i / 5, g = dir + bend * t; return on(s + Math.cos(g) * len * t, d + Math.sin(g) * len * t, -w * .35 - w * 1.1 * t * t); }), (t) => w * (1.15 - .8 * t), pale, seed + m * 9, false);
+      }
+    };
+    for (const o of T.offRoots) grow(o, false); for (const o of T.roots) grow(o, false); for (const o of T.rails) grow(o, true);
+    for (const q of soups.values()) { const m = q.mesh(this.rootMat); m.castShadow = m.receiveShadow = true; this.scene.add(m); }
   }
   strip(soup, s0, s1, dAt, w, y, col, step = 1) {
     const T = this.t, P = (s, d) => { const p = T.at(s, d); return [p.x, T.surf(s, d, false) + y, p.z]; };
     for (let s = s0; s < s1; s += step) { const e = Math.min(s + step, s1), d0 = dAt(s), d1 = dAt(e), a = P(s, d0 - w), b = P(s, d0 + w), c = P(e, d1 - w), d = P(e, d1 + w); soup.tri(a, c, b, col); soup.tri(c, d, b, col); }
-  }
-  _ruts() {
-    const s = new Soup(), c = PAL.mud.clone().multiplyScalar(.78), e = PAL.dirt.clone().multiplyScalar(1.08);
-    for (const f of this.t.features) if (f.type === 'ruts') for (const k of [0, 1]) { this.strip(s, f.s0, f.s1, (q) => this.t.rutLines(q)[k], .25, .025, e); this.strip(s, f.s0, f.s1, (q) => this.t.rutLines(q)[k], .15, .04, c); }
-    const m = s.mesh(this.trailMat); m.receiveShadow = true; this.scene.add(m);
   }
   _puddles() {
     const T = this.t, s = new Soup(), w = C('#ffffff');
@@ -229,7 +267,7 @@ void main() {
     const crowd = (s, d, face, helper, y) => { const p = T.at(s, d); if (!T.free(p.x, p.z, s, .8)) return; if (y === undefined && !helper && (people.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < .36) || near(p.x, p.z) || wet(p.x, p.z))) return; people.push({ x: p.x, z: p.z, y: y ?? T.ground(p.x, p.z, s), rot: p.th + (face > 0 ? -Math.PI / 2 : Math.PI / 2) + (r() - .5) * .5, k: r(), helper }); };
     for (const z of T.zones) {
       const mid = (z.s0 + z.s1) / 2;
-      [-6, 1, 8].forEach((o, i) => add([[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(([x, q]) => box(.1, 2.3, .1, x, 1.15, q, '#f6f1e4')).concat([paint(new THREE.ConeGeometry(2.35, 1.1, 4).rotateY(Math.PI / 4).translate(0, 2.8, 0), ['#dc4a38', '#f6f1e4', '#3c7f8c'][i]), box(2.2, .8, .7, 0, .4, 0, '#c9a06a')]), mid + o, z.side * (T.width(mid) + 5.2)));
+      [-6, 1, 8].forEach((o, i) => add([[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]].map(([x, q]) => box(.1, 2.3, .1, x, 1.15, q, '#f6f1e4')).concat([paint(new THREE.ConeGeometry(2.35, 1.1, 4).rotateY(Math.PI / 4).translate(0, 2.8, 0), ['#dc4a38', '#f6f1e4', '#3c7f8c'][i]), box(2.2, .06, .7, 0, .78, 0, '#c9a06a'), ...[-1, 1].flatMap((q) => [box(.06, .78, .6, q * 1, .39, 0, '#a98452')]), ...[0, 1, 2, 3].map((k) => box(k % 2 ? .06 : 3.36, .24, k % 2 ? 3.36 : .06, [0, 1.65, 0, -1.65][k], 2.24, [1.65, 0, -1.65, 0][k], ['#f6f1e4', '#dc4a38', '#f6f1e4'][i])), ...[-.8, -.55, -.3].map((q) => paint(new THREE.CylinderGeometry(.06, .06, .24, 6).translate(q, .93, 0), '#4fb6d8')), box(.5, .16, .34, .5, .89, 0, '#efb648'), box(.7, .44, .45, 1.1, .22, 1, '#3c7f8c'), box(.72, .08, .47, 1.1, .46, 1, '#f6f1e4')]), mid + o, z.side * (T.width(mid) + 5.2)));
       const b = add([box(.12, 3.2, .12, 0, 1.6, 0, '#f6f1e4')], z.s0, z.side * (T.width(z.s0) + 1.2)); sign(label('feed + tech', { bg: '#3c7f8c', fg: '#fff8ea' }), 2.2, .82, b, 0, 3, -.08, Math.PI);
       for (const it of T.items.filter((i) => i.zone === z)) crowd(it.s, it.d + z.side * .75, z.side, true);
       for (let i = 0; i < 44; i++) crowd(lerp(z.s0 - 6, z.s1 + 6, r()), -z.side * (T.width(mid) + 1.6 + r() * 3), -z.side);
@@ -244,11 +282,15 @@ void main() {
     for (const f of T.features) if (['rocks', 'jump', 'double', 'drop', 'roots'].includes(f.type) && !f.light) for (let i = 0; i < (f.type === 'roots' ? 10 : 24); i++) { const s = lerp(f.s0, f.s1 + 5, r()), q = T.samp(T.edgeM, s) > .05 ? -T.edge.side : r() < .5 ? 1 : -1; crowd(s, q * (T.width(s) + 2.5 + r() * 3), q); }
     // and little groups who walked out to a spot of their own
     for (let s = 45; s < T.L - 30; s += 13 + r() * 17) { const e = T.samp(T.edgeM, s) > .05, q = e ? -T.edge.side : r() < .5 ? 1 : -1; for (let i = 0, n = 1 + Math.floor(r() * 5); i < n; i++) crowd(s + r() * 3.5, q * (T.width(s) + 2.3 + r() * 1.8), q); }
-    const shirt = box(.42, .62, .26, 0, 1.08, 0, '#ffffff'), rest = mergeGeometries([box(.16, .8, .2, -.11, .4, 0, '#4a5560'), box(.16, .8, .2, .11, .4, 0, '#4a5560'), paint(new THREE.IcosahedronGeometry(.17, 0).translate(0, 1.6, 0), '#e8b08c')]);
+    const shirt = mergeGeometries([paint(new THREE.CylinderGeometry(.24, .19, .6, 8).rotateY(Math.PI / 8).scale(1, 1, .66).translate(0, 1.08, 0), '#ffffff'), box(.3, .09, .3, 0, 1.12, 0, '#d4d4d4'), box(.5, .12, .19, 0, 1.31, 0, '#ffffff')]), rest = mergeGeometries([box(.145, .8, .19, -.115, .4, 0, '#56626d'), box(.145, .8, .19, .115, .4, 0, '#4a5560'), paint(new THREE.IcosahedronGeometry(.15, 1).scale(.92, 1.08, .98).translate(0, 1.6, 0), '#e8b08c'), box(.1, .1, .1, 0, 1.43, 0, '#dba27d'), box(.15, .09, .3, -.115, .045, .04, '#2b3134'), box(.15, .09, .3, .115, .045, .04, '#2b3134'), box(.4, .07, .25, 0, .8, 0, '#39464d'), box(.05, .03, .02, -.06, 1.62, .142, '#273338'), box(.05, .03, .02, .06, 1.62, .142, '#273338')]);
     const stand = (o, m) => { m.rotation.y = o.rot; m.scale.setScalar(o.helper ? 1 : .92 + o.k * .2); };
     const fans = people.filter((p) => !p.helper), helpers = people.filter((p) => p.helper), dress = (o, m, c) => { stand(o, m); c.set(o.helper ? '#efb648' : cloth[Math.floor(o.k * cloth.length)]); };
     this.inst(rest, this.fanMat, fans, stand); this.inst(shirt, this.fanMat, fans, dress); this.inst(rest, this.propMat, helpers, stand); this.inst(shirt, this.propMat, helpers, dress);
     this.inst(mergeGeometries([box(.11, .36, .13, .27, 1.16, 0, '#ffffff'), box(.11, .36, .13, -.27, 1.16, 0, '#ffffff')]), this.armMat, fans, dress, { cast: false }); this.inst(mergeGeometries([box(.09, .28, .1, .27, .86, 0, '#e8b08c'), box(.09, .28, .1, -.27, .86, 0, '#e8b08c')]), this.armMat, fans, stand, { cast: false });
+    const hair = ['#3b2a22', '#6b4630', '#c99a55', '#1f2426', '#8f8a84', '#a9512f']; // hair, or a cap or bobble hat in some other colour, and a few rucksacks
+    this.inst(mergeGeometries([paint(new THREE.IcosahedronGeometry(.165, 1).scale(.98, .8, 1.02).translate(0, 1.67, -.03), '#ffffff'), box(.24, .16, .08, 0, 1.56, -.12, '#e6e6e6')]), this.fanMat, people.filter((p) => !p.helper && p.k * 41 % 1 < .5), (o, m, c) => { stand(o, m); c.set(hair[Math.floor(o.k * 71) % hair.length]); }, { cast: false });
+    this.inst(mergeGeometries([paint(new THREE.CylinderGeometry(.12, .16, .13, 8).translate(0, 1.73, 0), '#ffffff'), box(.2, .02, .16, 0, 1.685, .17, '#dadada')]), this.fanMat, people.filter((p) => p.helper || p.k * 41 % 1 >= .5), (o, m, c) => { stand(o, m); c.set(o.helper ? '#3c7f8c' : cloth[Math.floor(o.k * 67) % cloth.length]); }, { cast: false });
+    this.inst(mergeGeometries([box(.32, .42, .16, 0, 1.1, -.22, '#ffffff'), box(.24, .15, .06, 0, 1.02, -.32, '#cfcfcf')]), this.fanMat, people.filter((p) => !p.helper && p.k * 29 % 1 < .25), (o, m, c) => { stand(o, m); c.set(cloth[Math.floor(o.k * 37) % cloth.length]); }, { cast: false });
     const pick = (a, b) => fans.filter((p) => { const u = p.k * 97 % 1; return u >= a && u < b; }); // some brought flags, some brought cowbells
     this.inst(mergeGeometries([box(.03, .95, .03, .27, .3, 0, '#f6f1e4'), box(.03, .36, .56, .27, .02, .3, '#ffffff')]), this.armMat, pick(0, .13), (o, m, c) => { stand(o, m); c.set(cloth[Math.floor(o.k * 53) % cloth.length]); }, { cast: false });
     this.inst(paint(new THREE.CylinderGeometry(.06, .1, .17, 5).translate(.27, .64, 0), '#efb648'), this.armMat, pick(.13, .3), stand, { cast: false });
@@ -257,14 +299,20 @@ void main() {
     const bottle = mergeGeometries([paint(new THREE.CylinderGeometry(.13, .13, .36, 7), '#4fb6d8'), paint(new THREE.CylinderGeometry(.06, .09, .12, 6).translate(0, .24, 0), '#f6f1e4')]), snack = mergeGeometries([box(.42, .18, .16, 0, 0, 0, '#f0a92e'), box(.12, .19, .17, -.18, 0, 0, '#dc4a38')]);
     this.items = T.items.map((it) => { const m = new THREE.Mesh(it.kind === 'water' ? bottle : snack, new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true, emissive: '#554433', emissiveIntensity: .5 })); m.scale.setScalar(1.25); m.position.set(it.x, T.ground(it.x, it.z, it.s) + 1.3, it.z); m.castShadow = true; this.scene.add(m); return { it, m, y: m.position.y }; });
     // course tape: stakes and ribbon on outsides of corners and through the arena
-    const stakes = [], tape = [], X = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3(); let last = {};
+    const stakes = [], tape = [], boards = [], woods = (s) => T.features.some((f) => f.type === 'roots' && s > f.s0 - 4 && s < f.s1 + 6 && f.s1 - f.s0 > 8), X = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3(); let last = {};
     for (let s = 0; s < T.L; s += 3) for (const q of [-1, 1]) {
-      const k = T.samp(T.k, s), want = (s < 95 || s > T.L - 45 || Math.abs(k) > .045 && Math.sign(k) === -q || (T.samp(T.edgeM, s) > .4 && q === T.edge.side)) && !(T.zoneAt(s) && T.zoneAt(s).side === q);
-      const p = T.at(s, q * (T.width(s) + 1.25)); if (!want || T.deck(s) > .15 || !T.free(p.x, p.z, s, .3)) { last[q] = null; continue; }
+      const k = T.samp(T.k, s), want = (s < 95 || s > T.L - 45 || Math.abs(k) > .045 && Math.sign(k) === -q || (T.samp(T.edgeM, s) > .4 && q === T.edge.side) || (woods(s) && q === (Math.floor(s / 40) % 2 ? 1 : -1))) && !(T.zoneAt(s) && T.zoneAt(s).side === q);
+      const p = T.at(s, q * (T.width(s) + (woods(s) ? 2.5 : 1.25))); if (!want || T.deck(s) > .15 || !T.free(p.x, p.z, s, .3)) { last[q] = null; continue; }
       const y = T.ground(p.x, p.z, s), c = new THREE.Vector3(p.x, y + .85, p.z); stakes.push({ x: p.x, z: p.z, y });
-      if (last[q]) for (let i = 0; i < 4; i++) { const A = last[q].clone().lerp(c, i / 4), B = last[q].clone().lerp(c, (i + 1) / 4); tape.push({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: (A.z + B.z) / 2, A, B, i }); } last[q] = c;
+      if (last[q] && (s < 60 || s > T.L - 45 || woods(s))) boards.push([last[q], c]); if (last[q]) for (let i = 0; i < 4; i++) { const A = last[q].clone().lerp(c, i / 4), B = last[q].clone().lerp(c, (i + 1) / 4); tape.push({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, z: (A.z + B.z) / 2, A, B, i }); } last[q] = c;
     }
     this.inst(box(.06, .95, .06, 0, .47, 0, '#ffffff'), this.propMat, stakes, () => {}); this.inst(box(.02, .1, 1, 0, 0, 0, '#ffffff'), this.propMat, tape, (o, m, c) => { v.copy(o.B).sub(o.A); m.scale.z = v.length(); m.quaternion.setFromUnitVectors(X, v.normalize()); c.copy(o.i % 2 ? PAL.red : PAL.white); }, { cast: false });
+    { // printed barrier banners hung below the tape, following the ground
+      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#2c5f9e'; g.fillRect(0, 0, 512, 128); g.fillStyle = '#f0c14a'; g.fillRect(0, 100, 512, 10); g.fillStyle = '#dc4a38'; g.fillRect(0, 110, 512, 18); g.fillStyle = '#fff8ea'; g.font = 'italic 800 78px "Avenir Next","Segoe UI",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('LOAM XCO', 256, 54, 470);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const pos = [], uv = [];
+      for (const [A, B] of boards) for (const [P, Q, u, w] of [[A, B, 0, 1], [B, A, 0, 1]]) { const lift = P === A ? 0 : .004; for (const [e, y, a, b] of [[P, -.79, u, 0], [Q, -.79, w, 0], [Q, -.1, w, 1], [P, -.79, u, 0], [Q, -.1, w, 1], [P, -.1, u, 1]]) { pos.push(e.x, e.y + y + lift, e.z); uv.push(a, b); } }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals(); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: t })); m.castShadow = m.receiveShadow = true; this.scene.add(m);
+    }
     // marker boards just ahead of each feature
     for (const f of T.features) { if (f.type === 'camber') continue; if (f.quiet) continue; const s = f.s0 - 5, q = f.type === 'edge' ? f.side : T.samp(T.edgeM, s) > .05 ? -T.edge.side : T.samp(T.k, s) > 0 ? -1 : 1, b = add([box(.08, 1.5, .08, -.55, .75, 0, '#8d6b4a'), box(.08, 1.5, .08, .55, .75, 0, '#8d6b4a')], s, q * (T.width(s) + 1.9)); sign(label(f.label.split(':')[0], { bg: f.type === 'drop' || f.type === 'edge' ? '#dc4a38' : '#efb648', fg: f.type === 'drop' || f.type === 'edge' ? '#fff8ea' : '#20302f' }), 1.5, .56, b, 0, 1.35, -.06, Math.PI); }
   }
