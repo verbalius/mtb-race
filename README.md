@@ -14,6 +14,7 @@ Or download `index.html` and open it. No server or internet needed.
 | D | drink | C | eat |
 | R | back to trail | V | camera (chase, high, close, rider's view) |
 | P / Esc | pause | M | mute |
+| T | microphone, when racing friends | | |
 
 ## Watching
 
@@ -31,9 +32,9 @@ Or download `index.html` and open it. No server or internet needed.
 - Keep the heart rate above 174 bpm for about 6 seconds and you bonk: half power and no sprint until it drops below 145.
 - Slow corners are steered with the bars, fast ones by leaning. Front and rear tyres grip separately: the front pushes wide, the rear spins or steps out, and braking or pedalling leaves less grip for turning.
 - Where a course crosses itself, one trail goes over a wooden bridge and the other passes underneath (`over` in `src/courses.js` picks which).
-- Downhill help (menu) has three levels. "Brake for me" (the default) slows you when you are too fast for what is ahead, "help me a bit" only takes the edge off, and "on my own" is off. Hold Shift to override it.
+- Downhill help (menu) has three levels. "Brake for me" slows you when you are too fast for what is ahead, "help me a bit" (the default) only takes the edge off, and "on my own" is off. Hold Shift to override it.
 - Brakes (menu): one key works both in a safe balance, or choose separate levers, S for the front and X for the rear. The front stops hardest, but squeezed hard it washes out in corners and can throw you over the bars on steep ground. The rear is weaker, locks up and lets the tail slide. Tap for a little, hold for everything.
-- Automatic gears (menu) pick a comfortable gear for you and never strain the chain. A or Z overrides them for a few seconds.
+- Automatic gears (the default) pick a comfortable gear for you and never strain the chain. A or Z overrides them for a few seconds.
 - Roll off the sheer side of a drop below about 15 km/h and you go over the bars. The callout warns you in time to speed up or take the ramp.
 - Roots in the root sections grow from the trees beside the trail. The race line winds through them where the roots are thinnest; nothing marks it, so read the ground.
 - Ruts are real grooves. The wheels drop in and the walls hold them: fighting it at speed rocks you off balance, so slow down and turn firmly to climb out.
@@ -46,6 +47,7 @@ Or download `index.html` and open it. No server or internet needed.
 - Rushing through several gears uphill while still pedalling strains the chain: it crunches as a warning, then can snap, which means a repair. Lift off the pedals to shift safely.
 - Riding through a puddle soaks the brakes: they howl and bite less until a second or so of braking clears them.
 - Race friends: press "race friends" and send the link to up to three people. Browsers connect directly to each other (WebRTC), so the game still only needs static hosting; the free public PeerJS service introduces the players. The host picks the course and their browser rides the computer riders, so the race ends for everyone if the host leaves. Players can see each other's IP addresses. Some strict networks block direct connections.
+- Voice chat: turn on your microphone in the lobby, or with T during the race. It is off until you do, voices go straight from browser to browser, and you can listen without a microphone.
 - Your rider: name, race number (1 to 99) and colour.
 - Puncture or snapped chain: run to a tech zone, where a mechanic needs 6.5 s, or let go of ↑ and fix it yourself where you stand, which takes 14 s for a tyre and 12 s for a chain. Set off again at any time; the work done so far counts.
 - Bike, suspension type, tyres and pressure trade speed against grip, comfort and punctures. The numbers live in `src/setup.js`.
@@ -66,7 +68,7 @@ Or download `index.html` and open it. No server or internet needed.
 
 - `src/track.js`: course layout, features, terrain (courses themselves are in `src/courses.js`)
 - `src/ragdoll.js`: the loose body in a fall
-- `src/net.js`, `src/online.js`, `src/remote.js`: browser connections, the lobby and shared race, and friends' riders
+- `src/net.js`, `src/voice.js`, `src/online.js`, `src/remote.js`: browser connections, voice chat, the lobby and shared race, and friends' riders
 - `src/physics.js`: riding, gears, stamina, crashes, punctures, rivals
 - `src/world.js`, `src/bike.js`, `src/mechanic.js`, `src/weather.js`: rendering
 - `src/ground.js`: dirt, dust, splashes and tyre marks

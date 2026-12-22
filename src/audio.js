@@ -18,7 +18,9 @@ export class Sound {
     // wet rotors: a detuned howl with a fast flutter, so it gobbles rather than beeps
     this.howl = voice('sawtooth', [['bandpass', 380, 4, 1], ['bandpass', 760, 6, .5], ['bandpass', 1250, 6, .15]]); const lfo = c.createOscillator(), dep = c.createGain(); lfo.frequency.value = 27; dep.gain.value = 14; lfo.connect(dep).connect(this.howl.o.frequency); lfo.start();
   }
-  mute() { this.muted = !this.muted; store.set('loam.mute', this.muted ? '1' : '0'); if (this.c) this.out.gain.value = this.muted ? 0 : .7; return this.muted; }
+  mute() { this.muted = !this.muted; store.set('loam.mute', this.muted ? '1' : '0'); this.soften(this.soft ?? 1); return this.muted; }
+  /** the game steps back while someone is talking */
+  soften(k) { this.soft = k; if (this.c) this.out.gain.setTargetAtTime(this.muted ? 0 : .7 * k, this.c.currentTime, this.muted ? .01 : .12); }
   tone(f, t = .12, v = .2, type = 'sine', to = f, delay = 0) { if (!this.c) return; const c = this.c, n = c.currentTime + delay, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(to, n + t); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + t); o.connect(g).connect(this.out); o.start(n); o.stop(n + t); }
   hiss(f, t, v, delay = 0) { if (!this.c) return; const c = this.c, n = c.currentTime + delay, s = c.createBufferSource(), l = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; l.type = 'lowpass'; l.frequency.value = f; g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + t); s.connect(l).connect(g).connect(this.out); s.start(n, Math.random()); s.stop(n + t); }
   // --- the crowd

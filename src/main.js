@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(36, 1, .5, 2200);
-const opts = { course: 'loam', weather: 'sun', laps: '2', level: 'normal', gears: 'manual', descents: 'help', brakes: 'one', ...DEFAULT, ...JSON.parse(store.get('loam.opts') || '{}') }; if (!BIKES[opts.bike]) opts.bike = DEFAULT.bike; // a saved bike that no longer exists
+const opts = { course: 'loam', weather: 'sun', laps: '2', level: 'normal', gears: 'auto', descents: 'bit', brakes: 'one', ...DEFAULT, ...JSON.parse(store.get('loam.opts') || '{}') }; if (!BIKES[opts.bike]) opts.bike = DEFAULT.bike; // a saved bike that no longer exists
 if (opts.bar) { opts.barF = opts.barR = opts.bar; delete opts.bar; } // settings saved before pressure was per tyre
 if (!COURSES[opts.course]) opts.course = 'loam';
 const typed = () => ({ name: opts.name, color: opts.color, number: opts.number, bike: opts });
@@ -49,7 +49,7 @@ let grid = lineup([typed()]), my = 0, net = null; const helmetFor = (c) => (c ==
 const myModel = () => new BikeModel(scene, { frame: grid[my].color, jersey: grid[my].color, helmet: helmetFor(grid[my].color), fork: ORANGE, setup: opts, number: grid[my].number, name: opts.name || '' });
 /** friends' names float above them */
 const tagOf = new Map(), tags = () => { tagOf.clear(); $('tags').replaceChildren(); for (const r of rivals) if (r.human && net?.on) { const e = document.createElement('span'); e.textContent = r.name; e.style.borderColor = r.color; $('tags').append(e); tagOf.set(r, e); } };
-function tagging() { for (const [r, e] of tagOf) { proj.set(r.x, r.y + 2.35, r.z); const far = proj.distanceTo(cam.position); proj.project(cam); const on = far < 110 && proj.z < 1 && Math.abs(proj.x) < 1.1 && Math.abs(proj.y) < 1; e.style.opacity = on ? clamp(1.6 - far / 80, .35, 1) : 0; if (on) e.style.transform = `translate(${((proj.x * .5 + .5) * innerWidth).toFixed(1)}px,${((-proj.y * .5 + .5) * innerHeight).toFixed(1)}px) translate(-50%,-100%)`; } }
+function tagging() { for (const [r, e] of tagOf) { e.classList.toggle('talk', net.talk.has(net.slotId[r.slot])); proj.set(r.x, r.y + 2.35, r.z); const far = proj.distanceTo(cam.position); proj.project(cam); const on = far < 110 && proj.z < 1 && Math.abs(proj.x) < 1.1 && Math.abs(proj.y) < 1; e.style.opacity = on ? clamp(1.6 - far / 80, .35, 1) : 0; if (on) e.style.transform = `translate(${((proj.x * .5 + .5) * innerWidth).toFixed(1)}px,${((-proj.y * .5 + .5) * innerHeight).toFixed(1)}px) translate(-50%,-100%)`; } }
 function setup(menu) {
   endStage();
   model?.dispose(); models.forEach((m) => m.dispose()); track.items.forEach((i) => { i.takenAt = -99; i.missAt = -9; });
@@ -112,7 +112,7 @@ addEventListener('keydown', (e) => {
     if (e.code.startsWith('Arrow') || e.code === 'Space') { e.preventDefault(); return; }
   } else if (held(e.code)) { if (racing) { inp[held(e.code)] = true; e.preventDefault(); } return; } if (e.repeat) return;
   if (racing && !watching) { if (e.code === 'KeyA') me.shift(1); if (e.code === 'KeyZ') me.shift(-1); if (e.code === 'KeyD' && mode === 'race') me.drink(); if (e.code === 'KeyW' && mode === 'race') me.whip(); if (e.code === 'KeyC' && mode === 'race') me.eat(); if (e.code === 'KeyR' && mode === 'race' && me.state === 'ride') { me.reset(); hud.say('back on the trail'); } if (e.code === 'KeyV') { playerCam = (playerCam + 1) % 4; store.set('loam.cam', playerCam); hud.say(['chase camera', 'high camera', 'close camera', "rider's view"][playerCam], false, 1.2); } }
-  if (e.code === 'KeyM') hud.say(sound.mute() ? 'sound off' : 'sound on'); if (e.code === 'Escape' || e.code === 'KeyP') pause(mode === 'race');
+  if (e.code === 'KeyT' && net.on) net.voice.toggle(); if (e.code === 'KeyM') hud.say(sound.mute() ? 'sound off' : 'sound on'); if (e.code === 'Escape' || e.code === 'KeyP') pause(mode === 'race');
 });
 addEventListener('keyup', (e) => { if (held(e.code)) inp[held(e.code)] = false; });
 addEventListener('blur', () => { for (const k in inp) inp[k] = false; pause(true); });
@@ -138,10 +138,10 @@ for (const k of ['barF', 'barR']) $(k).oninput = (e) => { opts[k] = +e.target.va
 $('go').onclick = () => (net.on ? net.begin() : start()); $('watch').onclick = () => start(true); $('resume').onclick = () => pause(false); $('restart').onclick = () => start(watching); $('again').onclick = () => (net.on ? net.again() : start(watching)); $('quit').onclick = $('tomenu').onclick = () => (net.on ? net.leave() : menu());
 
 // ---- events from the simulation
-const SAY = { thirsty: ['thirsty: press D to drink', false], parched: ['dehydrated! drink something', false], tired: ['out of breath, ease off', false], bonk: ['bonked! let your heart rate settle', false], recovered: ['heart rate back under control', false], service: ['mechanic is on it', false], fixed: ['wheel changed, go!', false] };
+const SAY = { thirsty: ['thirsty: press [D] to drink', false], parched: ['dehydrated! [D] to drink', false], tired: ['out of breath, ease off', false], bonk: ['bonked! let your heart rate settle', false], recovered: ['heart rate back under control', false], service: ['mechanic is on it', false], fixed: ['wheel changed, go!', false] };
 function handle(e) {
   sound.play(e.type, e); if (e.type === 'service') me.flat === 'chain' ? sound.chainFix() : sound.wheelChange(); if (SAY[e.type]) hud.say(...SAY[e.type]);
-  if (e.type === 'fixed' && e.wheel === 'chain') hud.say(e.self ? 'chain joined, go!' : 'new chain, go!'); else if (e.type === 'fixed' && e.self) hud.say('it holds air, go!'); if (e.type === 'strain') hud.say('chain is crunching: ease off to shift'); if (e.type === 'chain') { hud.say('chain snapped!', true, 2.4); view.shake = .6; burst(5, 2, PAL.stone); }
+  if (e.type === 'fixed' && e.wheel === 'chain') hud.say(e.self ? 'chain joined, go!' : 'new chain, go!'); else if (e.type === 'fixed' && e.self) hud.say('it holds air, go!'); if (e.type === 'strain') hud.say('chain is crunching: let go of [↑] to shift'); if (e.type === 'chain') { hud.say('chain snapped!', true, 2.4); view.shake = .6; burst(5, 2, PAL.stone); }
   if (['crash', 'puncture', 'chain'].includes(e.type) || e.text === 'landed sideways!') world.react('gasp', e.type === 'crash' ? 1 : .8); else if (e.type === 'remount' || e.type === 'lap') world.react('wild', .6); else if (e.type === 'finish' || e.type === 'whip') world.react('wild', 1);
   if (e.type === 'rail' && e.k > .3) { hud.say('front wheel caught a root'); view.shake = Math.max(view.shake, .3 * e.k); }
   if (e.type === 'pass') { world.react('wild', e.sprint ? 1 : .35); if (e.sprint) hud.say(`flew past ${e.name}!`); }
@@ -258,7 +258,7 @@ const riderBox = () => { $('rname').value = opts.name || ''; $('rnum').value = o
 const rider = () => { grid = lineup([typed()]); my = 0; save(); garage(true); riderBox(); net.changed(); };
 $('rname').onchange = (e) => { opts.name = e.target.value.replace(/[^\p{L}\p{N} ._'-]/gu, '').trim().slice(0, 14); rider(); }; $('rnum').onchange = (e) => { const n = Math.round(+e.target.value); opts.number = n >= 1 && n <= 99 ? n : null; rider(); }; $('swatches').onclick = (e) => { const b = e.target.closest('button'); if (b) { opts.color = b.value; rider(); } };
 net = new Online({
-  opts, look: typed, kind: () => weather.kind, say: (t) => hud.say(t), field: () => ({ me, rivals }), menu, rows: () => standings(true).map((q) => [q.r.slot, Math.round(q.t * 1000) / 1000]), end: closeRace,
+  opts, look: typed, kind: () => weather.kind, say: (t) => hud.say(t), soften: (k) => sound.soften(k), field: () => ({ me, rivals }), menu, rows: () => standings(true).map((q) => [q.r.slot, Math.round(q.t * 1000) / 1000]), end: closeRace,
   allowed: { course: (v) => Object.hasOwn(COURSES, v), weather: (v) => Object.hasOwn(WEATHER, v) || v === 'changeable' || v === 'random', laps: (v) => ['1', '2', '3', '5'].includes(v), level: (v) => Object.hasOwn(SKILL, v), sky: (v) => (Object.hasOwn(WEATHER, v) ? v : null) },
   shared(s, now) { Object.assign(opts, s); syncs.forEach((f) => f()); if (built !== opts.course) { if (now) build(); else if (mode === 'menu') swapCourse(); } else if (mode === 'menu') { courseCard(); weather.start(WEATHER[opts.weather] ? opts.weather : 'sun'); } },
   start(lines, you, sky) { endStage(); grid = lines; my = you; start(false, { sky }); return weather.kind; },

@@ -9,11 +9,11 @@ export class Room {
   constructor(on) { this.on = on; this.lines = new Map(); this.heard = new Map(); this.closed = false; this.timer = setInterval(() => this._check(), 1000); }
   host(tries = 0) {
     const code = newCode(), peer = (this.peer = new Peer(PREFIX + code)); let open = false;
-    peer.on('open', () => { if (!open) { open = true; this.on.open(code); } }); peer.on('connection', (c) => this._line(c));
+    peer.on('open', () => { if (!open) { open = true; this.on.open(code); } }); peer.on('connection', (c) => this._line(c)); peer.on('call', (c) => this.on.call?.(c));
     peer.on('error', (e) => { if (e.type === 'unavailable-id' && tries < 3) { peer.destroy(); this.host(tries + 1); } else if (!open) this._fail(e.type); }); this._stay(peer);
   }
   join(code) {
-    const peer = (this.peer = new Peer()); peer.on('open', () => { if (!this.lines.size) this._line(peer.connect(PREFIX + code, { reliable: true, serialization: 'json' })); }); peer.on('error', (e) => { if (!this.lines.size) this._fail(e.type); }); this._stay(peer);
+    const peer = (this.peer = new Peer()); peer.on('call', (c) => this.on.call?.(c)); peer.on('open', () => { if (!this.lines.size) this._line(peer.connect(PREFIX + code, { reliable: true, serialization: 'json' })); }); peer.on('error', (e) => { if (!this.lines.size) this._fail(e.type); }); this._stay(peer);
     this.limit = setTimeout(() => { if (!this.lines.size) this._fail(null, 'Couldn’t connect. One of your networks may block direct connections: try another, such as a phone hotspot.'); }, 20000);
   }
   _stay(peer) { peer.on('disconnected', () => setTimeout(() => { if (!this.closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 3000)); } // the introductions service dropped us; the players stay connected
