@@ -22,7 +22,7 @@ Or download `index.html` and open it. No server or internet needed.
 - Food (C) is the only thing that refills the energy reserve. Drinking (D) only refills the water bar.
 - Water runs down faster when working hard and in the sun, slower in rain and fog. Below a quarter you weaken and steer badly; at zero there is almost no power left.
 - Easy gear, fast legs: loads the heart and drains stamina. Hard gear, slow legs: burns the energy reserve.
-- Hitting another rider hard takes you both down; a slow touch is a shoulder fight.
+- Hitting another rider hard takes you both down; a slow touch is a shoulder fight. Rivals fight each other too, and whoever is worn down falls.
 - Keep the heart rate above 174 bpm for about 6 seconds and you bonk: half power and no sprint until it drops below 145.
 - Slow corners are steered with the bars, fast ones by leaning. Front and rear tyres grip separately: the front pushes wide, the rear spins or steps out, and braking or pedalling leaves less grip for turning.
 - Where a course crosses itself, one trail goes over a wooden bridge and the other passes underneath (`over` in `src/courses.js` picks which).

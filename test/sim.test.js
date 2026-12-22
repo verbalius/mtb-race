@@ -4,7 +4,7 @@ import { Track, makeRng } from '../src/track.js';
 import { COURSES } from '../src/courses.js';
 import { makeSetup } from '../src/setup.js';
 import { LINES } from '../src/lines.js';
-import { celebrate, Rider, Rival, autopilot, contact, DT, TIMES } from '../src/physics.js';
+import { celebrate, rub, Rider, Rival, autopilot, contact, DT, TIMES } from '../src/physics.js';
 
 const T = new Track(), DRY = { wet: 0, heat: 1 }, WET = { wet: 1, heat: 1 };
 const at = (s, v, o = {}) => { const r = new Rider(T, { s, rng: makeRng(1), laps: 1, ...o }); r.v = v; return r; };
@@ -221,4 +221,18 @@ test('arms out only on the podium with a clear gap, and never while sprinting or
   const L = T.L, go = (gap, o = {}) => { const me = { t: T, dist: L - 5, v: 8, state: 'ride', ...o }, front = Array.from({ length: o.ahead || 0 }, () => ({ dist: L + 30 })); celebrate(me, [me, ...front, ...(gap ? [{ dist: me.dist - gap }] : [])], 1, DT); return me; };
   assert.ok(go(30).joy > 0); assert.ok(!go(8).joy, 'too close'); assert.ok(!go(30, { ahead: 3 }).joy, 'off the podium'); assert.ok(!go(0, { ahead: 2 }).joy, 'nobody behind'); assert.ok(!go(30, { sprinting: true }).joy); assert.ok(go(30, { sprinting: true, finished: true, dist: L + 1 }).joy > 0); assert.ok(!go(30, { state: 'run' }).joy); assert.ok(!go(30, { dist: L - 60 }).joy, 'too early');
   const w = go(30); for (let i = 0; i < 8 / DT; i++) { w.dist += w.v * DT; celebrate(w, [w, { dist: 0 }], 1, DT); } assert.equal(w.joy, 0); // hands back on the bars, once only
+});
+test('a pack of rivals rides smoothly, even around the player', () => {
+  for (const player of [false, true]) {
+    const R = [1.1, -2.6, 2.6, 1.1, -1.1, -2.6, 2.6].map((d, i) => new Rival(T, { s: i < 3 ? -3 : -6.2, d, skill: .98 - .04 * i, name: 'r' + i, rng: makeRng(i + 1) })), me = at(2, 0, { d: 0 }), last = new Map(); me.v = 0; me.grace = 6; let worst = 0, inside = 0, turns = [];
+    for (let t = 0; t < 60;) { t += DT; if (player) { me.step(DT, autopilot(me, DRY, .8), DRY); me.events.length = 0; } for (const r of R) r.step(DT, DRY, t, 3, player ? [me, ...R] : R); if (player) for (const r of R) contact(me, r, DT); rub(R, DT, t < 6);
+      R.forEach((r, i) => { const p = last.get(r); if (p * r.dv < 0 && Math.abs(p - r.dv) > .02) turns.push([t, i]); last.set(r, r.dv); }); turns = turns.filter((q) => q[0] > t - 1); for (let i = 0; i < 7; i++) worst = Math.max(worst, turns.filter((q) => q[1] === i).length);
+      for (let i = 0; i < 7; i++) for (let j = 0; j < i; j++) if (R[i].state === 'ride' && R[j].state === 'ride' && Math.abs(T.delta(R[i].s, R[j].s)) < .8 && Math.abs(R[i].d - R[j].d) < .3) inside += DT; }
+    console.log('   pack', player ? 'with player' : 'alone', 'reversals/s', worst, 'overlap', inside.toFixed(1)); assert.ok(worst <= 5, `shaking ${worst}/s`); assert.ok(inside < 1.5, `overlap ${inside}`);
+  }
+});
+test('rivals who keep fighting go down, a single bump does not', () => {
+  const fight = (sec, n) => { let t = 0; const a = new Rival(T, { s: 20, d: -.3, skill: .9, name: 'a', rng: makeRng(n) }), b = new Rival(T, { s: 20, d: .3, skill: .9, name: 'b', rng: makeRng(n + 50) }); a.v = b.v = 4; while (t < sec) { t += DT; for (const r of [a, b]) { r.v = 4; r.mark = null; r.home = 0; r.step(DT, DRY, 9, 9, [r]); } b.s = a.s; b.dist = a.dist; if (rub([a, b], DT).length) return t; } return 0; };
+  const long = Array.from({ length: 12 }, (_, i) => fight(20, i + 1)), short = Array.from({ length: 12 }, (_, i) => fight(1.2, i + 1));
+  console.log('   fights end after', long.map((t) => t.toFixed(1)).join(' ')); assert.ok(long.every((t) => t > 1.5 && t < 15)); assert.ok(short.every((t) => t === 0));
 });

@@ -408,6 +408,25 @@ export function contact(me, r, dt) {
   if (r.balance <= 0) { r.state = 'crash'; r.stateT = 0; r.fallSide = q; r.balance = 100; me.emit('msg', { text: `${r.name} goes down` }); }
 }
 
+/** Rivals among themselves: they lean on each other, trade shoulder bumps, and whoever is worn down goes over. Returns those who fell. */
+export function rub(rivals, dt, calm = false) {
+  const fell = [], drop = (r, q) => { r.state = 'crash'; r.stateT = 0; r.fallSide = q; r.balance = 100; r.sprinting = false; r.mark = null; r.peace = TIMES.crash + 2.5; fell.push(r); };
+  for (const r of rivals) r.peace = Math.max(0, (r.peace || 0) - dt);
+  for (let i = 1; i < rivals.length; i++) for (let j = 0; j < i; j++) {
+    const a = rivals[i], b = rivals[j], ds = a.t.delta(b.s, a.s), dd = b.d - a.d; if (Math.abs(ds) > CONTACT.long || Math.abs(dd) > CONTACT.wide || Math.abs(a.y - b.y) > .9) continue;
+    const q = dd > 0 || (dd === 0 && i > j) ? 1 : -1, back = ds > 0 ? a : b, front = back === a ? b : a, closing = back.v - front.v;
+    if (a.state !== 'ride' || b.state !== 'ride') { const up = a.state === 'ride' ? a : b; if (up.state === 'ride') up.v = Math.max(2.2, up.v - 7 * dt); continue; } // picking a way round someone on the ground
+    if (!calm && closing > CONTACT.hard && Math.abs(ds) > .6 && !a.peace && !b.peace) { drop(back, back === a ? -q : q); drop(front, back === a ? q : -q); continue; }
+    const give = 1 - Math.abs(dd) / CONTACT.wide, push = (2.5 + 9 * give) * dt; a.dv = (a.dv || 0) - q * push; b.dv = (b.dv || 0) + q * push;
+    if (Math.abs(dd) < .4 && Math.abs(ds) > .3) back.v = Math.max(1.5, back.v - 3 * dt); // no room side by side: the one behind gives way
+    if (calm || a.peace || b.peace || Math.abs(ds) > 1.1) continue;
+    a.fight = (a.fight ?? .3) - dt; if (a.fight > 0) continue; a.fight = .5 + a.rng() * .35;
+    const k = .45 + .5 * a.rng(), w = a.rng(); a.shove = -q * k; b.shove = q * k; a.balance -= 11 + 16 * w; b.balance -= 11 + 16 * (1 - w); a.dv -= q * .35 * k; b.dv += q * .35 * k;
+    const loser = a.balance < b.balance ? a : b; if (loser.balance <= 0) { const other = loser === a ? b : a; drop(loser, loser === a ? -q : q); if (other.balance < 12) drop(other, other === a ? -q : q); }
+  }
+  return fell;
+}
+
 /** Inputs that ride the course sensibly. Used by the tests, the menu demo and the cool-down after the finish. */
 export function autopilot(r, env, pace = 1) {
   const T = r.t, look = 2.2 + r.v * .55, s = r.s + look;
@@ -449,6 +468,20 @@ export class Rival {
     this.t = track; this.rng = rng; Object.assign(this, { s: track.wrap(s), dist: s, d, lane: d * .45, home: d * .45, skill, name, color, v: 0, vl: 0, vy: 0, airT: 0, air: false, crank: rng() * 6, state: 'ride', stateT: 0, lean: 0, pitch: 0, steer: 0, bump: 0, balance: 100, fallSide: 1, phase: rng() * 9, pedalling: false, sprinting: false, action: null, finishTime: null, rolled: null, energy: 100, stamina: 100, tired: false, fed: '', eager: rng() });
     const p = track.at(s, d); this.x = p.x; this.z = p.z; this.yaw = p.th; this.y = this.gPrev = track.surf(this.s, d);
   }
+  /** Pick a side to pass a slower rider on and stick with it. No room on either side: follow. */
+  _pass(others, dt) {
+    const T = this.t, W = T.width(this.s) - .35; this.lane = this.home; this.markT = (this.markT || 0) - dt; let block = null, near = 99;
+    for (const o of others) { if (o === this) continue; const gap = T.delta(o.s, this.s), off = Math.abs(o.d - this.d); if (gap <= 0 || off > 1.05) continue;
+      if (gap < Math.min(near, 4.5 + Math.max(0, this.v - o.v) * .9) && o.v < this.v + .3) { near = gap; block = o; }
+      if (gap < 1.8 && off < .5 && o.v > 2 && this.v > o.v) this.v = Math.max(o.v, this.v - 9 * dt); // on their wheel
+    }
+    if (this.mark) { const g = T.delta(this.mark.s, this.s); if (g < -1.6 || g > 7 || (this.markT <= 0 && this.mark !== block)) this.mark = null; }
+    if (block && (!this.mark || (this.mark !== block && this.markT <= 0))) {
+      const left = W - block.d, right = W + block.d, off = this.d - block.d, q = left < .95 ? -1 : right < .95 ? 1 : Math.abs(off) > .2 ? Math.sign(off) : left > right ? 1 : -1;
+      if (Math.max(left, right) >= .95) { this.mark = block; this.side = q; this.markT = 1.5; }
+    }
+    if (this.mark) this.lane = this.mark.d + this.side * 1.1;
+  }
   step(dt, env, time, laps, others) {
     const T = this.t; this.shove = (this.shove || 0) * (1 - 5 * dt); this.balance = Math.min(100, this.balance + 9 * dt); this.stateT += dt; this.bump *= 1 - 9 * dt;
     if (this.state === 'crash') { this.v = Math.max(0, this.v - 8 * dt); if (this.stateT > TIMES.crash) this.state = 'ride'; }
@@ -463,10 +496,10 @@ export class Rival {
       if (key && key !== this.rolled) { this.rolled = key; if (this.rng() < (.012 + .05 * env.wet) * (1.9 - this.skill)) { this.state = 'crash'; this.stateT = 0; this.sprinting = false; this.fallSide = this.rng() < .5 ? -1 : 1; } }
       if (this.pedalling) this.crank += (this.sprinting ? 12 : this.tired ? 7 : 9.2) * dt;
     }
-    this.lane = this.home;
-    for (const o of others) { if (o === this) continue; const gap = T.delta(o.s, this.s); if (gap > 0 && gap < 4.5 && o.v < this.v + .3 && Math.abs(o.d - this.d) < 1 && (gap > 1.8 || Math.abs(o.d - this.d) > .5 || o.v < 2 || !(this.v = Math.min(this.v, o.v)))) this.lane = o.d + (o.d > 0 ? -1.15 : 1.15); }
-    const W = T.width(this.s), want = T.inFeature('rocks', this.s + 3) ? T.line(this.s) : clamp(this.lane, -W + .4, W - .4);
-    const dd = clamp((want - this.d) * 1.6, -1.4, 1.4) * Math.min(1, this.v / 3); this.dv = dd; this.d += dd * dt;
+    this._pass(others, dt);
+    const W = T.width(this.s), want = clamp(T.inFeature('rocks', this.s + 3) && !this.mark ? T.line(this.s) + this.home * .25 : this.lane, -W + .4, W - .4);
+    const aim = clamp((want - this.d) * 1.6, -1.4, 1.4) * Math.min(1, this.v / 3); this.dv = (this.dv || 0) + clamp((aim - (this.dv || 0)) * 8, -6, 6) * dt; // a bike can't change direction in an instant
+    this.d += this.dv * dt; if (Math.abs(this.d) > W - .15) { this.d = clamp(this.d, -W + .15, W - .15); this.dv = 0; } const dd = this.dv;
     this.s = T.wrap(this.s + this.v * dt); this.dist += this.v * dt;
     if (this.finishTime == null && this.dist >= laps * T.L) this.finishTime = time;
     const p = T.at(this.s, this.d); this.x = p.x; this.z = p.z; this.yaw = p.th + Math.atan2(dd, Math.max(this.v, 2));

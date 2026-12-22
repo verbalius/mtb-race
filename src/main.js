@@ -6,7 +6,7 @@ import { BikeModel } from './bike.js';
 import { DEFAULT, BIKES, SUSP, PSI, makeSetup, ratings } from './setup.js';
 import { Mechanic } from './mechanic.js';
 import { Weather } from './weather.js';
-import { Rider, Rival, autopilot, DT, contact, celebrate } from './physics.js';
+import { Rider, Rival, autopilot, DT, contact, rub, celebrate } from './physics.js';
 import { Sound } from './audio.js';
 import { store } from './store.js';
 import { Hud, fmt } from './hud.js';
@@ -114,7 +114,7 @@ function sim() {
   if (racing) for (const r of field) celebrate(r, field, me.laps, DT);
   // shoulder contact
   if (mode === 'race' && !me.finished && !me.kicked && me.laps * track.L - me.dist < 220) { me.kicked = true; hud.say('sprint for the line!', true); }
-  if (racing) for (const r of rivals) contact(me, r, DT);
+  if (racing) { for (const r of rivals) contact(me, r, DT); for (const r of rub(rivals, DT, me.time < 6)) if (mode === 'race' && Math.abs(r.dist - me.dist) < 35) hud.say(`${r.name} goes down`); }
   if (mode === 'race') { // passing someone: a sprint past brings the house down
     me.burst = me.sprinting ? 1.5 : (me.burst || 0) - DT;
     for (const r of rivals) { const g = me.dist - r.dist; r.passT = (r.passT ?? 0) - DT; if (g < -.4) r.led = true; else if (g > .6 && r.led) { r.led = false; if (me.time > 6 && r.passT <= 0 && me.state === 'ride' && r.state === 'ride' && !me.finished) { r.passT = 6; handle({ type: 'pass', name: r.name, sprint: me.burst > 0 }); } } }
