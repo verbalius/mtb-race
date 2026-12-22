@@ -20,7 +20,7 @@ export function lineup(people) {
   return [...humans, ...RIVALS.slice(0, GRID.length - humans.length).map(([name, color, number, skin]) => ({ name, color: free(color), number: num(number), skin }))];
 }
 
-const STATES = ['ride', 'crash', 'run', 'service'], STAGES = [null, 'tumble', 'rise', 'fetch', 'run', 'jump'], FLATS = ['front', 'rear', 'chain'], MOODS = [null, 'win', 'angry', 'yes'], ACTIONS = [null, 'drink', 'eat'], FLAGS = ['pedalling', 'sprinting', 'braking', 'mending', 'flip', 'tired'];
+const STATES = ['ride', 'crash', 'run', 'service'], STAGES = [null, 'tumble', 'rise', 'fetch', 'run', 'jump'], FLATS = ['front', 'rear', 'chain'], MOODS = [null, 'win', 'angry', 'yes', 'look'], ACTIONS = [null, 'drink', 'eat'], FLAGS = ['pedalling', 'sprinting', 'braking', 'mending', 'flip', 'tired'];
 const at = (list, v) => Math.max(0, list.indexOf(v ?? null)), r3 = (v) => Math.round((+v || 0) * 1000) / 1000, SIZE = 25;
 export function pack(r, slot) {
   const finish = r.finished ? r.total : r.finishTime;

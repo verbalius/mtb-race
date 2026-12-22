@@ -12,7 +12,7 @@ function treads() {
   band(64, .4); for (let i = 0; i < 4; i++) { const y = i * 32; block(64 + 20, y + 4, 10, 20, .9); block(64 + 34, y + 18, 10, 14, .9); block(64 + 34, y, 10, 6, .9); block(64 + 7, y + 10, 7, 14, .7); block(64 + 50, y + 10, 7, 14, .7); }
   band(128, .95); const t = new THREE.CanvasTexture(cv); t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const rnd = (a = 1) => (Math.random() - .5) * 2 * a, CLODS = 620, DUST = 260, MARKS = 1600, o3 = new THREE.Object3D(), c1 = new THREE.Color(), c2 = new THREE.Color(), WATER = new THREE.Color('#a9c4cc');
+const rnd = (a = 1) => (Math.random() - .5) * 2 * a, CLODS = 620, DUST = 260, MARKS = 12000, o3 = new THREE.Object3D(), c1 = new THREE.Color(), c2 = new THREE.Color(), WATER = new THREE.Color('#a9c4cc');
 
 export class Ground {
   constructor(scene) {
@@ -26,7 +26,7 @@ export class Ground {
     const q = this.trail = new THREE.BufferGeometry(), idx = []; for (const [k, n] of [['position', 3], ['uv', 2], ['color', 4]]) q.setAttribute(k, new THREE.BufferAttribute(new Float32Array(MARKS * 4 * n), n).setUsage(THREE.DynamicDrawUsage)); q.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(MARKS * 12).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); for (let i = 0; i < MARKS; i++) idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2); q.setIndex(idx);
     this.marks = new THREE.Mesh(q, new THREE.MeshLambertMaterial({ map: treads(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); this.marks.frustumCulled = false; this.marks.receiveShadow = true; this.marks.renderOrder = 1; scene.add(this.marks); this.mi = 0;
   }
-  clear() { for (const q of [...this.clods, ...this.dust]) q.life = 0; this.trail.attributes.position.array.fill(0); this.trail.attributes.position.needsUpdate = true; }
+  clear() { for (const q of [...this.clods, ...this.dust]) q.life = 0; this.trail.attributes.position.array.fill(0); this.trail.attributes.position.addUpdateRange(0, MARKS * 12); this.trail.attributes.position.needsUpdate = true; }
   clod(x, y, z, vx, vy, vz, col, size = 1, life = 2.2, wet = false) { const k = this.ci++ % CLODS; Object.assign(this.clods[k], { x, y, z, vx, vy, vz, size, life, max: life, wet, down: false, rx: Math.random() * 6, rz: Math.random() * 6, spin: rnd(16), floor: null, look: 0 }); this.mesh.setColorAt(k, col); this.mesh.instanceColor.needsUpdate = true; }
   puff(x, y, z, vx, vy, vz, col, size, a, life) { Object.assign(this.dust[this.di++ % DUST], { x, y, z, vx, vy, vz, r: col.r, g: col.g, b: col.b, size, a, life, max: life }); }
   /** what the ground is made of here: colour of the loose stuff, how loose, how dusty */
@@ -66,7 +66,7 @@ export class Ground {
       c1.copy(PAL.dirt2).lerp(PAL.mud, .4 + .45 * wet).multiplyScalar(.62 - .2 * slip); const a = clamp((.42 + .3 * wet + .45 * slip) * clamp(.5 + load.n * .5, .5, 1.3), 0, .92);
       if (!t) { trod[end] = { x, z, edge, a: 0, v: 0, k: this.mi++ % MARKS }; continue; }
       const k = t.k * 4, v = t.v + L / .3, u0 = col / 3 + .004, u1 = (col + 1) / 3 - .004; [[t.edge[0], u0, t.v, t.a], [t.edge[1], u1, t.v, t.a], [edge[0], u0, v, a], [edge[1], u1, v, a]].forEach(([q, uu, vv, al], i) => { position.setXYZ(k + i, ...q); uv.setXY(k + i, uu, vv); color.setXYZW(k + i, c1.r, c1.g, c1.b, al); });
-      if (L > .24) trod[end] = { x, z, edge, a, v: v % 1, k: this.mi++ % MARKS }; position.needsUpdate = uv.needsUpdate = color.needsUpdate = true;
+      if (L > .24) trod[end] = { x, z, edge, a, v: v % 1, k: this.mi++ % MARKS }; for (const a of [position, uv, color]) a.addUpdateRange(k * a.itemSize, 4 * a.itemSize); position.needsUpdate = uv.needsUpdate = color.needsUpdate = true;
     }
   }
   step(dt, T, s, height) {

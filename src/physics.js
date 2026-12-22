@@ -576,35 +576,36 @@ export function autopilot(r, env, pace = 1) {
 }
 
 /** A computer rider: follows the course by distance, using the same forces as the player. */
-// Arms out at the line: only for the winner, and only with this many seconds in hand over whoever is behind. Second and third react once they are over it.
-export const JOY = { gap: 2, before: 14, hold: { win: 5.5, angry: 2.8, yes: 1.9 }, yes: .6 };
-/** How a rider takes the finish. Sets r.mood ('win', 'angry' or 'yes') and r.joy (seconds since it began, 0 = hands on the bars). Purely for show: it never changes speed or steering.
+// Arms out at the line: only for the winner, and only with this many seconds in hand over whoever is behind, or nobody there at all. They look over a shoulder first. Second and third react once they are over it.
+export const JOY = { gap: 2, before: 14, hold: { look: 1, win: 5.5, angry: 2.8, yes: 1.9 }, yes: .6 };
+/** How a rider takes the finish. Sets r.mood ('look', 'win', 'angry' or 'yes') and r.joy (seconds since it began, 0 = hands on the bars). Purely for show: it never changes speed or steering.
  *  Returns the mood in the step it begins. */
 export function celebrate(r, field, laps, dt) {
   const over = (o) => o.finished || o.finishTime != null, done = over(r), left = laps * r.t.L - r.dist;
-  if (r.joy > 0) { r.joy += dt; if (r.state !== 'ride' || r.joy > JOY.hold[r.mood]) { r.joy = 0; r.joyDone = true; } return; }
-  if (r.joyDone || r.state !== 'ride' || left > JOY.before || left < -8 || (!done && r.sprinting)) return; // still sprinting: wait for the line
-  let ahead = 0, chase = Infinity; for (const o of field) if (o !== r) { if (o.dist > r.dist || (over(o) && !done)) ahead++; else chase = Math.min(chase, r.dist - o.dist); }
-  let mood = null; if (ahead === 0) { if (chase < Infinity && chase / Math.max(r.v, 4) >= JOY.gap) mood = 'win'; }
+  if (r.joy > 0) { r.joy += dt; if (r.state !== 'ride' || r.joy > JOY.hold[r.mood]) { r.joy = 0; if (r.mood === 'look') r.looked = true; else r.joyDone = true; } return; }
+  if (r.joyDone || r.state !== 'ride' || left > JOY.before + Math.max(r.v, 4) * JOY.hold.look || (left < -8 && !r.looked) || (!done && r.sprinting)) return; // still sprinting: wait for the line
+  let ahead = 0, chase = Infinity, by = null; for (const o of field) if (o !== r) { if (o.dist > r.dist || (over(o) && !done)) ahead++; else if (r.dist - o.dist < chase) { chase = r.dist - o.dist; by = o; } }
+  let mood = null; if (ahead === 0) { if (!r.looked) { mood = 'look'; r.lookSide = by && by.d < r.d ? -1 : 1; } else if (left <= JOY.before && chase / Math.max(r.v, 4) >= JOY.gap) mood = 'win'; }
   else if (!done) return; else if (ahead === 1) mood = 'angry'; else { r.joyDone = true; if (ahead === 2 && (r.rng || Math.random)() < JOY.yes) mood = 'yes'; }
   if (mood) { r.mood = mood; r.joy = dt; r.joyDone = false; } return mood;
 }
 
 export class Rival {
   /** Rivals run on the same idea as the player: a reserve that empties, and stamina that can't exceed it. `eager` ones burn it early, patient ones save it for the last lap. */
-  _legs(dt, env, laps) {
+  _legs(dt, env, laps, time = 99) {
     const T = this.t, left = laps * T.L - this.dist, done = this.finishTime != null, last = laps > 1 && left < T.L, zone = T.zoneAt(this.s);
     const key = zone && Math.floor(this.dist / T.L) + ':' + zone.s0; if (key && key !== this.fed) { this.fed = key; this.energy = Math.min(100, this.energy + 16); }
     // the longer sprint belongs to whoever has the most left
-    this.sprinting = !done && !this.tired && this.pedalling && left < 90 + this.energy * 2.6 && this.stamina > 1;
+    const launch = time < this.punch * (6 + 7 * this.eager); // everyone wants the front before the trail narrows; the eager keep at it longest
+    this.sprinting = !done && !this.tired && this.pedalling && (launch || left < 90 + this.energy * 2.6) && this.stamina > 1;
     const effort = this.effort = done ? .55 : last ? 1.07 : .93 + this.eager * .16 - (this.energy < 30 ? .1 : 0);
     if (this.pedalling) this.energy -= (.31 * effort ** 4 + (this.sprinting ? .5 : 0)) * (env.heat ?? 1) * dt; this.energy = clamp(this.energy, 12, 100); // always enough left for one last dig
     this.stamina = clamp(this.stamina + (this.sprinting ? -5.5 : 3.5 * T.air) * dt, 0, this.energy);
     if (this.stamina <= 1) this.tired = true; else if (this.stamina > Math.min(25, this.energy * .8)) this.tired = false;
     return effort * (.66 + .34 * this.energy / 100) * (this.tired ? .72 : 1) * (this.sprinting ? 1.5 : 1);
   }
-  constructor(track, { s, d, skill, name, color, rng = Math.random }) {
-    this.t = track; this.rng = rng; Object.assign(this, { s: track.wrap(s), dist: s, d, lane: d * .45, home: d * .45, skill, name, color, v: 0, vl: 0, vy: 0, airT: 0, air: false, crank: rng() * 6, state: 'ride', stateT: 0, lean: 0, pitch: 0, steer: 0, bump: 0, balance: 100, fallSide: 1, phase: rng() * 9, pedalling: false, sprinting: false, action: null, finishTime: null, rolled: null, energy: 100, stamina: 100, tired: false, fed: '', eager: rng(), hr: 150, cadence: 0, brakeWet: 0, squeal: 0, surface: 'trail', braking: false, bonked: false, grace: 0, time: 0 });
+  constructor(track, { s, d, skill, name, color, punch = 0, rng = Math.random }) { // punch: how hard they go for the front at the start, 0 to 1
+    this.t = track; this.rng = rng; Object.assign(this, { s: track.wrap(s), dist: s, d, lane: d * .45, home: d * .45, skill, punch, name, color, v: 0, vl: 0, vy: 0, airT: 0, air: false, crank: rng() * 6, state: 'ride', stateT: 0, lean: 0, pitch: 0, steer: 0, bump: 0, balance: 100, fallSide: 1, phase: rng() * 9, pedalling: false, sprinting: false, action: null, finishTime: null, rolled: null, energy: 100, stamina: 100, tired: false, fed: '', eager: rng(), hr: 150, cadence: 0, brakeWet: 0, squeal: 0, surface: 'trail', braking: false, bonked: false, grace: 0, time: 0 });
     const p = track.at(s, d); this.x = p.x; this.z = p.z; this.yaw = p.th; this.y = this.gPrev = track.surf(this.s, d); this.pitch = Math.atan((track.surf(this.s + .5, d) - track.surf(this.s - .5, d)));
   }
   /** Pick a side to pass a slower rider on and stick with it. No room on either side: follow. */
@@ -629,7 +630,7 @@ export class Rival {
     else {
       const slope = (T.surf(this.s + .6, this.d) - T.surf(this.s - .6, this.d)) / 1.2, lim = T.samp(T.vlim, this.s + this.v * .3) * (1 - .2 * env.wet) * (.9 + this.skill * .1) * (this.sprinting ? 1.05 : 1);
       const push = this.v < lim && !this.air; this.pedalling = push && slope > -.12;
-      const P = POWER * this.skill * this._legs(dt, env, laps) * (1 + .07 * Math.sin(time * .13 + this.phase)) * (time < 6 ? 1.35 : 1);
+      const P = POWER * this.skill * this._legs(dt, env, laps, time) * (1 + .07 * Math.sin(time * .13 + this.phase)) * (time < 6 ? (this.sprinting ? 1.28 : 1.35) : 1);
       let F = push ? Math.min(P / Math.max(this.v, 1), 260) : this.v > lim + .4 ? -MASS * 5 : 0;
       if (this.air) F = 0; else F -= MASS * G * clamp(slope, -.6, .6) + .02 * MASS * G + T.samp(T.mudM, this.s) * env.wet * 45;
       this.v = Math.max(.6, this.v + ((F - .27 * (1 - shelter(this, others)) * this.v * this.v) / (MASS + 2.6)) * dt);

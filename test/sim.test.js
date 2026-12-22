@@ -4,7 +4,7 @@ import { Track, makeRng, clamp } from '../src/track.js';
 import { COURSES } from '../src/courses.js';
 import { makeSetup, GEO } from '../src/setup.js';
 import { LINES } from '../src/lines.js';
-import { mendTime, celebrate, rub, shelter, Rider, Rival, autopilot, contact, DT, TIMES, FRAME } from '../src/physics.js';
+import { JOY, mendTime, celebrate, rub, shelter, Rider, Rival, autopilot, contact, DT, TIMES, FRAME } from '../src/physics.js';
 
 const T = new Track(), DRY = { wet: 0, heat: 1 }, WET = { wet: 1, heat: 1 };
 const at = (s, v, o = {}) => { const r = new Rider(T, { s, rng: makeRng(1), laps: 1, ...o }); r.v = v; return r; };
@@ -238,8 +238,8 @@ test('long roots: a clean crossing is safe, a shallow one slides, and wet, speed
   console.log('   long roots', JSON.stringify({ clean, dry, wet, fast, brake, slow })); assert.ok(clean.k < .03 && slow.k < .03); assert.ok(dry.k > .12 && dry.falls === 0); assert.ok(wet.k > dry.k * 1.4 && wet.low < dry.low); assert.ok(fast.k > wet.k); assert.ok(fast.falls + brake.falls > 0);
 });
 test('arms out only for the winner with a clear gap, and never while sprinting or on foot', () => {
-  const L = T.L, go = (gap, o = {}) => { const me = { t: T, dist: L - 5, v: 8, state: 'ride', ...o }, front = Array.from({ length: o.ahead || 0 }, () => ({ dist: L + 30 })); celebrate(me, [me, ...front, ...(gap ? [{ dist: me.dist - gap }] : [])], 1, DT); return me; };
-  assert.ok(go(30).joy > 0); assert.ok(!go(8).joy, 'too close'); assert.equal(go(30).mood, 'win'); assert.ok(!go(0).joy, 'nobody behind'); assert.ok(!go(30, { ahead: 1 }).joy, 'second waits for the line'); assert.ok(!go(30, { sprinting: true }).joy); assert.ok(go(30, { sprinting: true, finished: true, dist: L + 1 }).joy > 0); assert.ok(!go(30, { state: 'run' }).joy); assert.ok(!go(30, { dist: L - 60 }).joy, 'too early');
+  const L = T.L, go = (gap, o = {}) => { const me = { t: T, dist: L - 5, v: 8, state: 'ride', ...o }, front = Array.from({ length: o.ahead || 0 }, () => ({ dist: L + 30 })); const behind = gap ? [{ d: -1, dist: me.dist - gap }] : []; me.d = 0; me.first = celebrate(me, [me, ...front, ...behind], 1, DT); for (let i = 0; i < (JOY.hold.look + .05) / DT; i++) celebrate(me, [me, ...front, ...behind], 1, DT); return me; };
+  assert.ok(go(30).joy > 0); assert.ok(!go(8).joy, 'too close'); assert.equal(go(30).mood, 'win'); assert.equal(go(0).mood, 'win', 'all alone'); assert.equal(go(30).first, 'look'); assert.equal(go(30).lookSide, -1); assert.equal(go(8).first, 'look', 'looks even when it is close'); assert.notEqual(go(30, { ahead: 1 }).first, 'look'); assert.ok(!go(30, { ahead: 1 }).joy, 'second waits for the line'); assert.ok(!go(30, { sprinting: true }).joy); assert.ok(go(30, { sprinting: true, finished: true, dist: L + 1 }).joy > 0); assert.ok(!go(30, { state: 'run' }).joy); assert.ok(!go(30, { dist: L - 60 }).joy, 'too early');
   const w = go(30); for (let i = 0; i < 8 / DT; i++) { w.dist += w.v * DT; celebrate(w, [w, { dist: 0 }], 1, DT); } assert.equal(w.joy, 0); // hands back on the bars, once only
 });
 test('second is angry, third is sometimes delighted, the rest just roll in', () => {
@@ -350,4 +350,13 @@ test('nothing is drawn with per-copy colours, which some browsers lose and paint
   m.setMatrixAt(1, new THREE.Matrix4().makeTranslation(5, 0, 0)); m.setColorAt(1, new THREE.Color(1, .5, 0)); const p = m.geometry.attributes.position, c = m.geometry.attributes.color;
   assert.equal(m.geometry.drawRange.count, Infinity); m.show(2); assert.equal(m.geometry.drawRange.count, 72);
   assert.ok(p.getX(36) > 4 && p.getX(0) === 0 && c.getX(36) === 1 && c.getY(71) === .5 && c.getX(72) === 0);
+});
+
+test('sound levels are set as events, because Firefox starts from full volume after a plain .value = 0', async () => {
+  const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8'); assert.ok(!/gain\.value = (0|this)/.test(src));
+});
+
+test('off the line: everyone sprints for the front, then settles, and it costs them', () => {
+  const go = (punch, eager = .5) => { const r = new Rival(T, { s: 0, d: 0, skill: 1, punch, rng: () => .5 }); r.eager = eager; let t = 0, on = 0, low = 100; while (t < 20) { t += DT; r.step(DT, DRY, t, 3, []); if (r.sprinting) on += DT; low = Math.min(low, r.stamina); } return { on, low, dist: r.dist, energy: r.energy, still: r.sprinting }; };
+  const calm = go(0), keen = go(1), patient = go(1, 0), easy = go(.4); assert.ok(easy.on > 2 && easy.on < keen.on * .6); assert.equal(calm.on, 0); assert.ok(keen.on > 5 && keen.on < 14 && !keen.still); assert.ok(patient.on < keen.on); assert.ok(keen.dist > calm.dist + 8); assert.ok(keen.low < calm.low - 20 && keen.energy < calm.energy);
 });

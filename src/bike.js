@@ -122,9 +122,9 @@ export class Figure {
   }
   ease(dt) { const e = Math.min(1, dt * 11), fast = Math.min(1, dt * 45); for (const n in this.p) this.p[n].lerp(this.q[n], n.length === 2 ? fast : e); }
   carry(n) { this.snacks.forEach((m, i) => (m.visible = i < n)); }
-  draw(nod = 0) {
+  draw(nod = 0, turn = 0) {
     const { p } = this;
-    place(this.torso, p.hip, tmp2.copy(p.chest).sub(p.hip).setLength(p.chest.distanceTo(p.hip) + .06).add(p.hip)); place(this.neck, p.chest, p.head); place(this.hips, V(0, p.hip.y - .08, p.hip.z - .03), V(0, p.hip.y + .1, p.hip.z + .04)); this.head.position.copy(p.head).lerp(p.chest, .13); this.head.rotation.x = nod;
+    place(this.torso, p.hip, tmp2.copy(p.chest).sub(p.hip).setLength(p.chest.distanceTo(p.hip) + .06).add(p.hip)); place(this.neck, p.chest, p.head); place(this.hips, V(0, p.hip.y - .08, p.hip.z - .03), V(0, p.hip.y + .1, p.hip.z + .04)); this.head.position.copy(p.head).lerp(p.chest, .13); this.head.rotation.set(nod, turn, 0, 'YXZ');
     [1, -1].forEach((sd, i) => {
       const sh = V(p.chest.x + sd * .165, p.chest.y - .035, p.chest.z), hd = p['h' + i].clone(), hp = V(sd * .085, p.hip.y - .01, p.hip.z), ft = p['f' + i];
       const reach = hd.distanceTo(sh); if (reach > .63) hd.sub(sh).multiplyScalar(.63 / reach).add(sh); // arms don't stretch
@@ -295,8 +295,10 @@ export class BikeModel {
       this._grip(1, q.h0); this._grip(-1, q.h1); this._pedal(1, q.f0); this._pedal(-1, q.f1);
       if (r.action) { const a = smooth(r.actionT / .25) * (1 - smooth((r.actionT - TIMES[r.action] + .25) / .25)); this.sip = a; const { mouth, dir } = this._mouth(r); q.h1.lerp(mouth.addScaledVector(dir, r.action === 'drink' ? .135 : .08), a); held[1] = 1 - a; } else this.sip = 0;
       // the finish. Won with time in hand: sit up, hands off the bars, arms wide
-      this.joy = lerp(this.joy || 0, r.joy > 0 ? 1 : 0, Math.min(1, dt * 7)); const j = this.joy > .01 ? smooth(this.joy) : 0;
-      if (r.joy > 0) this.joyT = r.joy; const t = this.joyT || 0;
+      const look = r.joy > 0 && r.mood === 'look'; if (look) this.side = r.lookSide || 1; this.peek = lerp(this.peek || 0, look ? 1 : 0, Math.min(1, dt * 9));
+      if (this.peek > .01) { const k = smooth(this.peek), s = this.side; q.chest.x += .05 * s * k; q.chest.y += .05 * k; q.head.x += .1 * s * k; q.head.y += .06 * k; q.head.z -= .07 * k; } // first a look back over the shoulder: anyone there?
+      this.joy = lerp(this.joy || 0, r.joy > 0 && !look ? 1 : 0, Math.min(1, dt * 7)); const j = this.joy > .01 ? smooth(this.joy) : 0;
+      if (r.joy > 0 && !look) this.joyT = r.joy; const t = this.joyT || 0;
       if (j && r.mood === 'angry') { // so close: a fist on the bars, twice, then a slow shake of a hanging head
         const beat = t < 1.3 ? Math.abs(Math.sin((t - .1) / .6 * Math.PI)) : 0, off = j * smooth(beat * 2.5), shake = Math.sin(t * 9) * .05 * smooth((t - 1.1) / .3);
         q.hip.lerp(tmp.set(0, 1.0, -.22), j); q.chest.y += .07 * j * beat; q.head.y -= .1 * j * (1 - beat); q.head.x += shake * j; q.h0.lerp(tmp.set(.3, 1.36, .3), off * beat); held[0] *= 1 - off;
@@ -316,7 +318,7 @@ export class BikeModel {
     ['h0', 'h1'].forEach((n, i) => { p[n].lerp(q[n], this.hold); this.fig.hand[i].quaternion.identity().slerp(fork, held[i] * this.hold); }); if (on) for (const n of ['f0', 'f1']) p[n].lerp(q[n], this.hold);
     for (let n = 0; n < 3; n++) ['h0', 'h1'].forEach((h, i) => { const pull = held[i] * this.hold; if (!pull) return; const sd = i ? -1 : 1; tmp.set(p.chest.x + sd * .165, p.chest.y - .035, p.chest.z).sub(p[h]); const far = tmp.length() - .6; if (far > 0) { tmp.setLength(far * pull); p.chest.sub(tmp); p.head.sub(tmp); } }); // out of reach: the shoulders come to the bar, never the hand off it
     this.fig.carry(r.snacks ?? (r.energy > 66 ? 2 : r.energy > 38 ? 1 : 0)); // rivals restock at feed zones too, so theirs follow their energy
-    this.nod = -root.rotation.x * .6 - (r.action === 'drink' ? .42 : .06) * (this.sip || 0); this.fig.draw(this.nod);
+    this.nod = -root.rotation.x * .6 - (r.action === 'drink' ? .42 : .06) * (this.sip || 0); this.fig.draw(this.nod, on && this.peek > .01 ? smooth(this.peek) * 1.75 * this.side : 0);
     if (!r.mending) this.pump.visible = false;
     if (this.bottle) this.bottle.visible = r.action !== 'drink' || !on;
     for (const n in this.held) { const m = this.held[n]; if (!(m.visible = on && r.action === n)) continue; const { mouth, dir } = this._mouth(r), far = n === 'drink' ? .135 : .08, a = this.sip; dir.lerp(tmp.set(-.1, -1, .25).normalize(), (1 - a) * .9).normalize(); m.quaternion.setFromUnitVectors(UP, dir); m.position.copy(p.h1).addScaledVector(dir, -far).lerp(mouth, a * a); }

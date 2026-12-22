@@ -40,9 +40,10 @@ Or download `index.html` and open it. No server or internet needed.
 - Ruts are real grooves. The wheels drop in and the walls hold them: fighting it at speed rocks you off balance, so slow down and turn firmly to climb out.
 - Roots are solid too: each wheel climbs over them and the suspension works.
 - Some roots run along the trail. Stay off them or cross at a clear angle; drift onto one and the front wheel slides, worse with speed, rain or brakes.
-- Win with 2 seconds or more in hand and the rider sits up, arms out. Second place thumps the bars and shakes their head, and third sometimes gets a "yesss!" fist pump. Then comes the podium: the top three hop onto their steps, the winner lifts the trophy, and the champagne flies. Press Enter to go straight to the results.
+- Win with 2 seconds or more in hand and the rider looks back over a shoulder, sits up and puts their arms out. If someone is close behind, they look but keep hold of the bars. Second place thumps the bars and shakes their head, and third sometimes gets a "yesss!" fist pump. Then comes the podium: the top three hop onto their steps, the winner lifts the trophy, and the champagne flies. Press Enter to go straight to the results.
 - Fall and the rider tumbles loose, gets up, fetches the bike, runs it back to the trail and jumps on. The further off you land, the longer it takes.
 - The crowd reacts: a gasp and hands up when you fall, wild for whips and for sprinting past a rival.
+- Everyone sprints off the line to reach the narrow trail first. On easy they give up sooner.
 - Rivals have an energy reserve too. Some start too fast and fade; everyone winds it up on the last lap and sprints for the line with whatever they have left.
 - Rushing through several gears uphill while still pedalling strains the chain: it crunches as a warning, then can snap, which means a repair. Lift off the pedals to shift safely.
 - Riding through a puddle soaks the brakes: they howl and bite less until a second or so of braking clears them.

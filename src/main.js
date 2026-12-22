@@ -35,7 +35,7 @@ const resize = () => { renderer.setSize(innerWidth, innerHeight, false); cam.asp
 const ground = new Ground(scene), burst = (n, v, c, r = who()) => ground.burst(track, r, n, v, weather.wet, c);
 
 // ---- race state
-const SKILL = { easy: [.62, .84], normal: [.74, .98], hard: [.95, 1.18] };
+const SKILL = { easy: [.62, .84], normal: [.74, .98], hard: [.95, 1.18] }, PUNCH = { easy: .4, normal: .75, hard: 1 };
 let watching = false, focus = 0; // spectating: which rival is followed
 const ORANGE = '#f07a1e', FORKS = [ORANGE, RED, '#e8e3d5', ORANGE, '#2b3134', RED, '#e8e3d5']; // fork leg colours down the field
 // after the race: the prize giving on the start straight. While it is on, everything that follows a rider follows the podium instead.
@@ -55,9 +55,9 @@ function setup(menu) {
   model?.dispose(); models.forEach((m) => m.dispose()); track.items.forEach((i) => { i.takenAt = -99; i.missAt = -9; });
   me = new Rider(track, { s: GRID[my][0], d: GRID[my][1], laps: menu ? 999 : +opts.laps, setup: opts }); Object.assign(me, { slot: my, name: grid[my].name, color: grid[my].color }); model = myModel(); mechanics.forEach((m) => m.setTyre(opts.front));
   let bots = 0; const [a, b] = SKILL[opts.level]; 
-  const others = grid.map((g, i) => ({ g, i })).filter(({ i }) => i !== my); rivals = others.map(({ g, i }) => { const at = { name: g.name, color: g.color, s: GRID[i][0], d: GRID[i][1] }; return Object.assign(net?.on && !menu && (g.human || !net.host_) ? new Remote(track, { ...at, human: g.human }) : new Rival(track, { ...at, skill: lerp(b, a, bots++ / 6) }), { slot: i, human: !!g.human, skin: g.skin }); });
+  const others = grid.map((g, i) => ({ g, i })).filter(({ i }) => i !== my); rivals = others.map(({ g, i }) => { const at = { name: g.name, color: g.color, s: GRID[i][0], d: GRID[i][1] }; return Object.assign(net?.on && !menu && (g.human || !net.host_) ? new Remote(track, { ...at, human: g.human }) : new Rival(track, { ...at, skill: lerp(b, a, bots++ / 6), punch: menu ? 0 : PUNCH[opts.level] }), { slot: i, human: !!g.human, skin: g.skin }); });
   models = others.map(({ g }, i) => new BikeModel(scene, { frame: g.color, jersey: g.color, helmet: g.human && g.color !== '#f6f1e4' ? '#f6f1e4' : g.color === '#39464b' ? '#e8e3d5' : '#2b3134', fork: FORKS[i % FORKS.length], name: g.name, number: g.number, skin: g.skin, ...(g.bike ? { setup: g.bike } : {}) })); tags(); acc = 0; mechanics.forEach((m) => m.reset()); me.gear = 4; me.grace = 6; me.help = { help: 1, bit: .5 }[opts.descents] || 0; ground.clear(); if (watching) { // the player's place in the field goes to an eighth rider
-    rivals.push(new Rival(track, { name: opts.name || 'Reyes', color: grid[0].color, s: -3, d: -1.1, skill: lerp(b, a, Math.random()) })); models.push(new BikeModel(scene, { frame: grid[0].color, jersey: grid[0].color, helmet: helmetFor(grid[0].color), fork: ORANGE, name: opts.name || 'Reyes', number: grid[0].number })); model.root.visible = false; focus = 0; me.laps = +opts.laps;
+    rivals.push(new Rival(track, { name: opts.name || 'Reyes', color: grid[0].color, s: -3, d: -1.1, skill: lerp(b, a, Math.random()), punch: PUNCH[opts.level] })); models.push(new BikeModel(scene, { frame: grid[0].color, jersey: grid[0].color, helmet: helmetFor(grid[0].color), fork: ORANGE, name: opts.name || 'Reyes', number: grid[0].number })); model.root.visible = false; focus = 0; me.laps = +opts.laps;
   }
   view.yaw = who().yaw; hud.cache = {};
 }
@@ -67,7 +67,7 @@ const proj = new THREE.Vector3(), race = { get rivals() { return rivals; }, scre
 const save = () => store.set('loam.opts', JSON.stringify({ ...opts, ...(net?.role === 'guest' ? net.own : {}) })); // the host's course choice is not mine to keep
 function menu() { mode = 'menu'; watching = false; ended = false; grid = lineup([typed()]); my = 0; delete document.body.dataset.watch; courseCard(); auto = false; document.body.dataset.mode = 'menu'; setup(true); weather.start(opts.weather === 'changeable' || opts.weather === 'random' ? 'sun' : opts.weather); }
 function start(watch = false, online = null) {
-  document.activeElement?.blur?.(); if (!online) { grid = lineup([typed()]); my = 0; } ended = false; tableT = 0; watching = watch === true; if (watching) document.body.dataset.watch = ''; else delete document.body.dataset.watch; sound.start(); save(); setup(false); weather.start(online?.sky || opts.weather); mode = online ? 'wait' : 'count'; count = 3.6; raceT = falls = 0; rung = new Set(); tv = null; document.body.dataset.mode = 'race'; hud.say(online ? 'waiting for everyone' : 'ready', true, online ? 20 : 1); for (const k in inp) inp[k] = false; }
+  document.activeElement?.blur?.(); if (!online) { grid = lineup([typed()]); my = 0; } ended = false; tableT = 0; watching = watch === true; if (watching) document.body.dataset.watch = ''; else delete document.body.dataset.watch; sound.start(); sound.hush(); save(); setup(false); weather.start(online?.sky || opts.weather); mode = online ? 'wait' : 'count'; count = 3.6; raceT = falls = 0; rung = new Set(); tv = null; document.body.dataset.mode = 'race'; hud.say(online ? 'waiting for everyone' : 'ready', true, online ? 20 : 1); for (const k in inp) inp[k] = false; }
 function pause(on = mode === 'race') { if (net?.on) { if (mode === 'race' || mode === 'count' || mode === 'wait') document.body.dataset.mode = on && document.body.dataset.mode === 'race' ? 'pause' : 'race'; return; } // nobody can stop a race with friends in it
   if (on && mode === 'race') { mode = 'pause'; document.body.dataset.mode = 'pause'; } else if (!on && mode === 'pause') { mode = 'race'; document.body.dataset.mode = 'race'; } }
 const bestKey = () => `loam.best3.${opts.course === 'loam' ? '' : opts.course + '.'}${opts.laps}`;
@@ -150,7 +150,7 @@ function handle(e) {
 }
 
 /** second and third let you hear what they think of it, if you are close enough */
-function feel(r, mood, near) { if (mood && mood !== 'win') sound.play(mood, { k: clamp(1.1 - Math.hypot(r.x - near.x, r.z - near.z) / 40, 0, 1) }); }
+function feel(r, mood, near) { if (mood && mood !== 'win' && mood !== 'look') sound.play(mood, { k: clamp(1.1 - Math.hypot(r.x - near.x, r.z - near.z) / 40, 0, 1) }); }
 
 /** the bell at the line: for whoever starts the last lap first, and again for the rider you are with */
 let rung = new Set();
@@ -251,8 +251,8 @@ function frame(dt) {
   net?.tick(performance.now()); if (mode === 'done' && !stage && finishT > 3.6 && (!net?.on || ended)) ceremony(); else if (net?.on && mode === 'done' && !stage && !ended && finishT > 3.6 && (tableT -= dt) < 0) { tableT = .5; document.body.dataset.mode = 'done'; waiting(); }
   if (stage && stage.t > SHOW.card) document.body.dataset.mode = 'done';
   if (stage) return prizes(dt);
-  const still = mode === 'pause' ? 0 : dt; if (!watching) { model.update(me, still); ground.mark(track, me, weather.wet); } else for (const r of rivals) if (Math.hypot(r.x - who().x, r.z - who().z) < 30) ground.mark(track, r, weather.wet); if (watching) whoModel().root.visible = true; camera(dt); mechanics.forEach((m) => { const i = me.state === 'service' ? -1 : rivals.findIndex((r) => r.remote && r.state === 'service' && track.zoneAt(r.s) === m.zone); m.update(still, i < 0 ? me : rivals[i], i < 0 ? model : models[i]); }); rivals.forEach((r, i) => { const m = models[i]; if (watching) m.firstPerson(pov && i === focus); m.root.visible = Math.hypot(r.x - cam.position.x, r.z - cam.position.z) < 170; if (m.root.visible) m.update(r, still); });
-  ground.step(still, track, who().s, renderer.domElement.height); if (weather.update(still, cam, who()) && mode !== 'menu') sound.play('thunder'); world.update(clock, mode === 'menu' ? null : who(), weather.wet);
+  const still = mode === 'pause' ? 0 : dt; if (!watching) { model.update(me, still); if (still) ground.mark(track, me, weather.wet); } if (still && !stage) for (const r of rivals) ground.mark(track, r, weather.wet); if (watching) whoModel().root.visible = true; camera(dt); mechanics.forEach((m) => { const i = me.state === 'service' ? -1 : rivals.findIndex((r) => r.remote && r.state === 'service' && track.zoneAt(r.s) === m.zone); m.update(still, i < 0 ? me : rivals[i], i < 0 ? model : models[i]); }); rivals.forEach((r, i) => { const m = models[i]; if (watching) m.firstPerson(pov && i === focus); m.root.visible = Math.hypot(r.x - cam.position.x, r.z - cam.position.z) < 170; if (m.root.visible) m.update(r, still); });
+  ground.step(still, track, who().s, renderer.domElement.height); if (weather.update(still, cam, who()) && (mode === 'race' || mode === 'done')) sound.play('thunder'); world.update(clock, mode === 'menu' ? null : who(), weather.wet);
   if (watching) { const o = order(), f = who(), i = o.indexOf(f), n = i ? o[i - 1] : o[1]; race.place = i + 1; race.field = o.length; race.wet = weather.wet; race.weather = weather.target.label + (weather.wet > .35 ? ' · wet' : ''); race.gap = `${n.name} ${i ? 'ahead' : 'behind'} ${Math.round(Math.abs(n.dist - f.dist))} m`; hud.watch(still, f, race, raceT, +opts.laps); }
   else if (mode !== 'menu') {
     const o = order(), i = o.indexOf(me), n = i ? o[i - 1] : o[1], g = Math.abs(n.dist - me.dist); race.place = i + 1; race.field = o.length; race.wet = weather.wet; race.weather = weather.target.label + (weather.wet > .35 ? ' · wet' : ''); race.gap = `${i ? n.name + ' ahead' : n.name + ' behind'} ${Math.round(g)} m`; hud.update(still, me, race, cam);
