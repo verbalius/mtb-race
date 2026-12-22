@@ -1,7 +1,7 @@
 // A rider steered from another browser, and the few numbers that describe one on the wire.
 import { clamp, lerp, angDiff } from './track.js';
 import { Rival, chassis } from './physics.js';
-import { DEFAULT, BIKES, SUSP, POSTS } from './setup.js';
+import { DEFAULT, TYRES, BIKES, SUSP, POSTS } from './setup.js';
 
 export const RIVALS = [['Vidal', '#4fb6d8', 1, '#d9a07a'], ['Okoro', '#efb648', 4, '#7a4a33'], ['Lindqvist', '#7fae5b', 7, '#efc3a4'], ['Marchetti', '#e2703a', 12, '#d39a72'], ['Tanaka', '#a07cc0', 18, '#e3b48e'], ['Novak', '#f6f1e4', 23, '#eebc9c'], ['Brandt', '#3f8f86', 36, '#c98f68']]; // name, colour, race number, skin
 /** Downhill has its own start list: surnames of World Cup racers. Each takes the place, colour and number of the rival above. */
@@ -13,9 +13,9 @@ export const GRID = [[-3, -1.1], [-3, 1.1], [-3, -2.6], [-3, 2.6], [-6.2, 1.1], 
 
 /** What another browser says about its rider can be anything: keep only what makes sense. */
 export function clean(p) {
-  const b = p?.bike || {}, pick = (v, all, d) => (Object.hasOwn(all, v) ? v : d), tyres = { slick: 1, semi: 1, knobby: 1 }, n = Math.round(+p?.number);
+  const b = p?.bike || {}, pick = (v, all, d) => (Object.hasOwn(all, v) ? v : d), n = Math.round(+p?.number);
   return { name: String(p?.name ?? '').replace(/[^\p{L}\p{N} ._'-]/gu, '').trim().slice(0, 14), color: pick(p?.color, COLORS, null), number: n >= 1 && n <= 99 ? n : null,
-    bike: { ...DEFAULT, bike: pick(b.bike, BIKES, DEFAULT.bike), susp: pick(b.susp, SUSP, DEFAULT.susp), post: pick(b.post, POSTS, DEFAULT.post), front: pick(b.front, tyres, DEFAULT.front), rear: pick(b.rear, tyres, DEFAULT.rear) } };
+    bike: { ...DEFAULT, bike: pick(b.bike, BIKES, DEFAULT.bike), susp: pick(b.susp, SUSP, DEFAULT.susp), post: pick(b.post, POSTS, DEFAULT.post), front: pick(b.front, TYRES, DEFAULT.front), rear: pick(b.rear, TYRES, DEFAULT.rear) } };
 }
 /** Everyone on the start line. People who chose no colour or number get a free one, and computer riders make way for what people chose. */
 export function lineup(people) {
@@ -24,7 +24,7 @@ export function lineup(people) {
   return [...humans, ...RIVALS.slice(0, GRID.length - humans.length).map(([name, color, number, skin]) => ({ name, color: free(color), number: num(number), skin }))];
 }
 
-const STATES = ['ride', 'crash', 'run', 'service'], STAGES = [null, 'tumble', 'rise', 'fetch', 'run', 'jump'], FLATS = ['front', 'rear', 'chain'], MOODS = [null, 'win', 'angry', 'yes', 'look'], ACTIONS = [null, 'drink', 'eat'], FLAGS = ['pedalling', 'sprinting', 'braking', 'mending', 'flip', 'tired', 'evac'];
+const STATES = ['ride', 'crash', 'run', 'service'], STAGES = [null, 'tumble', 'rise', 'fetch', 'run', 'jump'], FLATS = ['front', 'rear', 'chain'], MOODS = [null, 'win', 'angry', 'yes', 'look'], ACTIONS = [null, 'drink', 'eat'], FLAGS = ['pedalling', 'sprinting', 'braking', 'mending', 'flip', 'tired', 'evac', 'limp'];
 const at = (list, v) => Math.max(0, list.indexOf(v ?? null)), r3 = (v) => Math.round((+v || 0) * 1000) / 1000, SIZE = 25;
 export function pack(r, slot) {
   const finish = r.finished ? r.total : r.finishTime;

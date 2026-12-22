@@ -1,6 +1,6 @@
 // Browser-to-browser connections. The public PeerJS service only introduces the players; the race itself never passes through it.
 import { Peer } from 'peerjs';
-const PREFIX = 'loam-xco-', LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789', newCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => LETTERS[b % LETTERS.length]).join('');
+const PREFIX = 'loam-sim-', LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789', newCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => LETTERS[b % LETTERS.length]).join('');
 export const validCode = (c) => (/^[a-z0-9]{10}$/.test(c || '') ? c : null);
 const WHY = { 'peer-unavailable': 'That race is no longer open. Ask for a new link.', 'browser-incompatible': 'This browser can’t connect directly to others.', network: 'Couldn’t reach the connecting service. Check your internet and try again.', 'server-error': 'The connecting service isn’t answering. Try again in a minute.', 'socket-error': 'Couldn’t reach the connecting service. Try again.' };
 

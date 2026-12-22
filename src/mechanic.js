@@ -1,5 +1,6 @@
 // The tech-zone mechanic: waits by the wheel rack, runs over with a spare, swaps the front wheel, takes the old one back.
 import * as THREE from 'three';
+import { plain } from './surface.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { angDiff, clamp, lerp, smooth } from './track.js';
 import { Figure, makeWheel, JOB } from './bike.js';
@@ -13,10 +14,10 @@ export class Mechanic {
   constructor(scene, track, zone) {
     this.t = track; this.zone = zone; const s = zone.s0 + BAY + 1.5, W = track.width(s), at = (d, ds = 0) => { const p = track.at(s + ds, zone.side * d); return V(p.x, track.ground(p.x, p.z, s + ds), p.z); };
     this.home = at(W + 1.9); this.homeYaw = track.at(s).th - zone.side * Math.PI / 2;
-    this.root = new THREE.Group(); this.root.scale.setScalar(S); scene.add(this.root); this.fig = new Figure(this.root, { jersey: '#3c7f8c', helmet: '#dc4a38', short: '#39464d', shoe: '#2b3134', cap: true });
+    this.root = new THREE.Group(); this.root.scale.setScalar(S); scene.add(this.root); this.fig = new Figure(this.root, { jersey: '#3c7f8c', helmet: '#dc4a38', short: '#39464d', shoe: '#2b3134', cap: true, who: Math.random() * 9 });
     // wheel rack and toolbox behind him
     const rack = new THREE.Group(); rack.position.copy(at(W + 3.1)); rack.rotation.y = this.homeYaw; rack.scale.setScalar(S); scene.add(rack);
-    const vm = new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true }), bars = new THREE.Mesh(mergeGeometries([box(.07, 1, .07, -.9, .5, 0, '#f6f1e4'), box(.07, 1, .07, .9, .5, 0, '#f6f1e4'), box(1.9, .06, .06, 0, .95, 0, '#f6f1e4'), box(.6, .28, .32, 1.45, .14, .2, '#dc4a38'), box(.3, .05, .06, 1.45, .32, .2, '#2b3134')]), vm); bars.castShadow = true; rack.add(bars);
+    const vm = plain({ gloss: .2 }), bars = new THREE.Mesh(mergeGeometries([box(.07, 1, .07, -.9, .5, 0, '#f6f1e4'), box(.07, 1, .07, .9, .5, 0, '#f6f1e4'), box(1.9, .06, .06, 0, .95, 0, '#f6f1e4'), box(.6, .28, .32, 1.45, .14, .2, '#dc4a38'), box(.3, .05, .06, 1.45, .32, .2, '#2b3134')]), vm); bars.castShadow = true; rack.add(bars);
     for (let i = 0; i < 5; i++) { const w = makeWheel(); w.position.set(-.62 + i * .31, .5, 0); w.rotation.y = .25; rack.add(w); }
     this.stand = new THREE.Mesh(mergeGeometries([box(.09, .42, .09, 0, .21, 0, '#efb648'), box(.46, .05, .1, 0, .03, 0, '#efb648'), box(.1, .05, .46, 0, .03, 0, '#efb648')]), vm); this.stand.castShadow = true; this.stand.scale.setScalar(S); scene.add(this.stand);
     this.fresh = makeWheel(); this.old = makeWheel(); for (const w of [this.fresh, this.old]) { w.scale.setScalar(S); scene.add(w); } this.old.scale.set(S * 1.35, S * .95, S);

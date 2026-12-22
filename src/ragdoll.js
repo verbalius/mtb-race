@@ -10,11 +10,12 @@ const LINKS = [['s0', 's1', .33, .33], ['hip', 's0', .5, .5], ['hip', 's1', .5, 
 export const LAID = { hip: [0, .16, -.1], s0: [-.165, .16, .37], s1: [.165, .16, .37], head: [0, .19, .66], h0: [-.27, .15, -.06], h1: [.27, .15, -.06], f0: [-.1, .13, -.9], f1: [.1, .13, -.9] };
 
 export class Ragdoll {
-  /** fig: the rider as last drawn, r: whoever is falling */
-  constructor(fig, r, scale) {
+  /** fig: the rider as last drawn, r: whoever is falling. clipped: shoes locked to the pedals, as in cross-country and downhill. A slow topple ends on the ground still clipped in, a fast one twists the feet out one after the other, and going over the bars rips them out */
+  constructor(fig, r, scale, clipped = false) {
     const { p, body } = fig, at = (v) => body.localToWorld(v.clone()), sh = (q) => V(p.chest.x + q * .165, p.chest.y - .035, p.chest.z); this.k = scale; this.left = 0;
     this.now = { hip: at(p.hip), s0: at(sh(1)), s1: at(sh(-1)), head: at(p.head), h0: at(p.h0), h1: at(p.h1), f0: at(p.f0), f1: at(p.f1) }; this.was = {};
-    const f = V(Math.sin(r.yaw), 0, Math.cos(r.yaw)), l = V(f.z, 0, -f.x), side = r.fallSide || 1, base = f.clone().multiplyScalar(r.flip ? clamp(r.v, 3, 9) * 1.1 + 3 : clamp(r.v, 1.2, 11) * .95).addScaledVector(l, clamp(r.vl || 0, -3, 3)), spin = l.clone().multiplyScalar(r.flip ? 4.2 : 1.3).addScaledVector(f, r.flip ? .4 * side : -3.4 * side); base.y = r.flip ? 2.3 : 1;
+    const f = V(Math.sin(r.yaw), 0, Math.cos(r.yaw)), l = V(f.z, 0, -f.x), side = r.fallSide || 1, base = f.clone().multiplyScalar(r.flip ? clamp(r.v, 3, 9) * 1.1 + 3 : clamp(r.v, 1.2, 11) * .95).addScaledVector(l, clamp(r.vl || 0, -3, 3)), slow = clipped && !r.flip ? clamp(1 - (r.v - 2.5) / 4, 0, 1) : 0, spin = l.clone().multiplyScalar(r.flip ? 4.2 : 1.3).addScaledVector(f, r.flip ? .4 * side : -3.4 * side); base.y = r.flip ? 2.3 : 1 - .85 * slow; spin.multiplyScalar(1 - .35 * slow);
+    this.tug = V(0, 0, 0); this.popped = 0; const first = side > 0 ? 1 : 0, out = r.flip ? [.1, .17] : [.28 + .85 * slow, .5 + .8 * slow]; this.clips = clipped ? [0, 1].map((i) => ({ on: true, until: out[i === first ? 0 : 1] })) : null; // the upper foot gets free first, the one under the bike last
     for (const n of NAMES) { const arm = this.now[n].clone().sub(this.now.hip), v = base.clone().add(spin.clone().cross(arm)).add(V(Math.random() - .5, Math.random() - .5, Math.random() - .5)); this.was[n] = this.now[n].clone().addScaledVector(v, -H); }
   }
   /** onto the stretcher: `k` runs from 0, where they fell, to 1, strapped down on the bed at `at` turned by `turn`; `wave`: a time once one arm is up */
@@ -22,12 +23,15 @@ export class Ragdoll {
     this.from ||= Object.fromEntries(NAMES.map((n) => [n, this.now[n].clone()]));
     for (const n of NAMES) { const v = V(...LAID[n]); if (wave && n === 'h0') v.lerp(V(-.3 + Math.sin(wave * 6) * .1, .62, .42), Math.min(1, wave)); v.multiplyScalar(this.k).applyQuaternion(turn).add(at); this.now[n].copy(this.from[n]).lerp(v, k); this.now[n].y += Math.sin(k * Math.PI) * .22; this.was[n].copy(this.now[n]); }
   }
-  step(dt, r) {
+  step(dt, r, grips, pedals) {
     if (this.from) return; // the stretcher has them now
-    this.left = Math.min(this.left + dt, H * 12); const T = r.t, a = V(0, 0, 0);
+    this.left = Math.min(this.left + dt, H * 12); const T = r.t, a = V(0, 0, 0); this.tug.set(0, 0, 0);
     for (; this.left >= H; this.left -= H) {
       for (const n of NAMES) { const p = this.now[n], w = this.was[n]; a.copy(p).sub(w).multiplyScalar(.9985); w.copy(p); p.add(a); p.y -= 9.81 * H * H; }
       for (let i = 0; i < 6; i++) for (const [n, m, lo, hi] of LINKS) { const p = this.now[n], q = this.now[m]; a.copy(q).sub(p); const d = a.length() || 1e-4, want = clamp(d, lo * this.k, hi * this.k); if (want !== d) { a.multiplyScalar((d - want) / d / 2); p.add(a); q.sub(a); } }
+      // the hands don't give up the bars until they are torn off them
+      this.age = (this.age || 0) + H; if (grips && this.age < 1.1) for (const [i, n] of [[0, 'h0'], [1, 'h1']]) { if (this.torn?.[i]) continue; a.copy(grips[i]).sub(this.now[n]); const far = a.length(); if (far > (.42 - .24 * this.age) * this.k || this.age > .55 + i * .3) (this.torn ||= [])[i] = true; else this.now[n].addScaledVector(a, .35); }
+      if (pedals && this.clips) for (const [i, n] of [[0, 'f0'], [1, 'f1']]) { const c = this.clips[i]; if (!c.on) continue; a.copy(pedals[i]).sub(this.now[n]); const far = a.length(); if (this.age > c.until || far > .3 * this.k) { c.on = false; this.popped++; continue; } this.now[n].addScaledVector(a, .55); this.was[n].addScaledVector(a, .3); this.tug.addScaledVector(a, -1); }
       for (const n of NAMES) {
         const p = this.now[n], w = this.was[n], tree = T.treeHit?.(p.x, p.z, .15); if (tree) { const x = p.x - tree.x, z = p.z - tree.z, d = Math.hypot(x, z) || 1, out = (tree.rad ?? .15) + .02; p.x = tree.x + x / d * out; p.z = tree.z + z / d * out; w.x = p.x; w.z = p.z; }
         const y = T.ground(p.x, p.z, r.s) + FAT[n] * this.k; if (p.y < y) { const fall = p.y - w.y; p.y = y; w.y = y + Math.min(0, fall) * .22; const grip = n === 'hip' || n === 's0' || n === 's1' ? .06 : .035; w.x += (p.x - w.x) * grip; w.z += (p.z - w.z) * grip; } // a small bounce, then it drags along the dirt

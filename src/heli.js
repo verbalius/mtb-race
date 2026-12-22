@@ -1,5 +1,6 @@
 // The way off the hill after a landing nobody walks away from: a helicopter comes over the trees, lowers a stretcher on its winch, and the rider leaves lying down, strapped in.
 import * as THREE from 'three';
+import { plain } from './surface.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth } from './track.js';
 import { paint } from './world.js';
@@ -14,7 +15,7 @@ export const RESCUE = { call: 1.5, come: 2, over: 5.6, down: 4.9, hook: 7, laid:
 export class Heli {
   /** r: who has to be fetched, model: how they are drawn */
   constructor(scene, track, r, model) {
-    Object.assign(this, { t: 0, r, model, track, cues: new Set() }); this.root = new THREE.Group(); scene.add(this.root); const mat = (this.mat = new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true }));
+    Object.assign(this, { t: 0, r, model, track, cues: new Set() }); this.root = new THREE.Group(); scene.add(this.root); const mat = (this.mat = plain({ gloss: .2 }));
     const add = (parts, to = this.root) => { const m = new THREE.Mesh(merge(parts), mat); m.castShadow = true; m.frustumCulled = false; to.add(m); return m; }, RED = '#dc4a38', CREAM = '#f6f1e4', DARK = '#26302f';
     const ball = (r, x, y, z, sx, sy, sz, c) => paint(new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz).translate(x, y, z), c);
     add([ball(1, 0, 0, 0, 1, 1.02, 1.75, RED), ball(.86, 0, .16, .72, 1, .86, 1.2, '#35525c'), box(1.96, .3, 1.5, 0, -.18, -.45, CREAM), // cabin, windscreen, stripe

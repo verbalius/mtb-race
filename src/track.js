@@ -31,6 +31,9 @@ const ROLL = { top: 1.8, foot: 2.2 }; // a boulder's face: rounded over the top,
 const roll = (x, face) => (x < ROLL.top ? x * x / 2 / ROLL.top : x < face - ROLL.foot ? x - ROLL.top / 2 : face - (ROLL.top + ROLL.foot) / 2 - Math.max(0, face - x) ** 2 / 2 / ROLL.foot);
 const AIR = ['slab', 'drop', 'jump', 'double', 'steps', 'rollers']; // whatever leaves the bike in the air needs clear ground after it
 export const RUT = { deep: .16, floor: .1, lip: .3 };
+/** how far out from the edge of the trail the ribs of its shoulder run */
+export const RIBS = [0, .5, 1.3, 2.4, 4];
+
 export class Track {
   constructor(course = COURSES.loam, seed = 7) {
     this.course = course; this.air = course.air ?? 1;
@@ -178,6 +181,10 @@ export class Track {
     const W = new Float64Array(N);
     const wide = C.wide.map(([a, b, w]) => [S(a), S(b), w]);
     for (let i = 0; i < N; i++) { const s = i * this.ds; W[i] = 1.9; for (const [a, b, w] of wide) if (s >= a && s <= b) W[i] = w; if (fast && s < this.run) W[i] = Math.max(W[i], FLOW.width); for (const f of this.features) { const room = { slab: 3.2, boulders: 4.4 }[f.type]; if (room && s > f.s0 - 7 && s < f.s1 + 9) W[i] = Math.max(W[i], room); } for (const f of this.features) if (f.type === 'narrow' && s > f.s0 && s < f.s1) W[i] = Math.min(W[i], f.half + (fast ? .4 : 0)); }
+    // singletrack: between the features the trail closes in to a ribbon for a while, then opens again so others can pass
+    this.single = []; if (C.kind !== 'four') { const q = makeRng(101), end = (this.run || this.L) - 45, busy = (a, b) => this.features.some((f) => !['camber', 'berms', 'edge', ...(fast ? [] : ['glade'])].includes(f.type) && f.s0 < b + 5 && f.s1 > a - 4) || C.zones.some(([x, y]) => S(x) < b + 12 && S(y) > a - 12);
+      for (let s = 90; s < end;) { const a = s; let b = a; while (b < end && b - a < 58 && !busy(a, b + 2)) b += 2; if (b - a >= 15) { this.single.push([a, b, fast ? 1.75 : .92 + q() * .25]); s = b + 45 + q() * 45; } else s += 4; }
+      for (const [a, b, w] of this.single) for (let i = Math.ceil(a / this.ds); i * this.ds < b; i++) { const s = i * this.ds, k = smooth(Math.min(1, (s - a) / 7)) * smooth(Math.min(1, (b - s) / 7)); W[i] = lerp(W[i], Math.min(W[i], w), k); } }
     this.W = this.blur(W, 4);
     this.forest = C.forest.map(range); // singletrack squeezed between trees
     this.paved = (C.paved || []).map(range);
@@ -233,7 +240,7 @@ export class Track {
   }
   /** Past the lip of a canyon: x metres into the feature. Sheer walls, a floor far below, the ledge along the safe side, and a landing dug deep into the slope beyond. */
   chasm(f, x, d) {
-    const u = x - f.up, far = -.8, low = -5, dig = 46, len = f.down - dig;
+    const u = x - f.up, far = -.8, low = -5.5, dig = 56, len = f.down - dig;
     if (u >= f.top) { const q = u - f.top; return q >= f.down ? 0 : q < dig ? lerp(far, low, (smooth((q + 6) / (dig + 6)) - .036) / .964) : low * (1 - smooth((q - dig) / len)); }
     const rim = lerp(f.h, far, smooth(u / f.top)), ledge = smooth((d * f.safe - (this.width(f.s0 + x) - CANYON.ledge)) / .3); return rim - f.deep * smooth(u / CANYON.wall) * smooth((f.top - u) / CANYON.wall) * (1 - ledge);
   }
@@ -321,9 +328,16 @@ export class Track {
     }
     this.grid = { x0, z0, nx, nz, cell: CELL, H, D, V };
   }
-  terrain(x, z) {
+  /** the height of the ground as it is drawn beside the trail: straight between the ribs of its shoulder, then open hillside. Plants and people stand on this */
+  drawn(x, z, hint) {
+    let p = hint; if (!p || this.distGrid(x, z) < Math.abs(p.d) - .8) p = this.nearest(x, z); /* another stretch of trail is closer */
+    const low = this.terrain(x, z, this.grid.V), W = this.width(p.s), e = Math.abs(p.d) - W; if (e <= 0 || e >= 4 || this.gone(p.s) || this.deck(p.s) > .2) return e <= 0 && !this.gone(p.s) ? this.surf(p.s, p.d) : low;
+    const i = RIBS.findIndex((q) => e < q) - 1, q = Math.sign(p.d), y = (r) => { const d = q * (W + r), a = this.at(p.s, d); return (r ? this.heightAt(p.s, d, a.x, a.z) : this.surf(p.s, d)) - (r === 4 ? .25 : 0); };
+    return Math.max(low, lerp(y(RIBS[i]), y(RIBS[i + 1]), (e - RIBS[i]) / (RIBS[i + 1] - RIBS[i])));
+  }
+  terrain(x, z, H = this.grid.H) {
     const g = this.grid, fx = clamp((x - g.x0) / CELL, 0, g.nx - 1.001), fz = clamp((z - g.z0) / CELL, 0, g.nz - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
-    const a = g.H[j * g.nx + i], b = g.H[j * g.nx + i + 1], c = g.H[(j + 1) * g.nx + i], d = g.H[(j + 1) * g.nx + i + 1];
+    const a = H[j * g.nx + i], b = H[j * g.nx + i + 1], c = H[(j + 1) * g.nx + i], d = H[(j + 1) * g.nx + i + 1];
     return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v); // same diagonal as the mesh
   }
   distGrid(x, z) { const g = this.grid; return g.D[clamp(Math.round((z - g.z0) / CELL), 0, g.nz - 1) * g.nx + clamp(Math.round((x - g.x0) / CELL), 0, g.nx - 1)]; }
@@ -342,14 +356,22 @@ export class Track {
     }
   }
   /** where a long root lies across the trail, x metres from its middle */
-  railD(o, x) { return o.d + o.slope * x + o.wob * Math.sin(x * 1.7 + o.ph); }
+  railD(o, x) { if (o.path) return this._along(o, x, 1)[1]; return o.d + o.slope * x + o.wob * Math.sin(x * 1.7 + o.ph); }
+  /** how steeply it runs across the trail there */
+  railSlope(o, x) { return o.path ? (this.railD(o, x + .12) - this.railD(o, x - .12)) / .24 : o.slope + o.wob * 1.7 * Math.cos(x * 1.7 + o.ph); }
+  /** a branch is a row of points [metres along the trail from o.s, d, thickness, height]; look one up by distance along the trail (`by` 1) or by 0..1 along the branch (`by` 0) */
+  _along(o, x, by) {
+    const p = o.path, n = p.length - 1; let i, f; if (by) { const q = p[n][0] > p[0][0] ? 1 : -1; i = 0; while (i < n - 1 && (p[i + 1][0] - x) * q < 0) i++; f = clamp((x - p[i][0]) / (p[i + 1][0] - p[i][0] || 1), 0, 1); } else { const q = clamp(x, 0, 1) * n; i = Math.min(n - 1, Math.floor(q)); f = q - i; }
+    return p[i].map((v, k) => lerp(v, p[i + 1][k], f));
+  }
   /** The shape of a root, shared by the drawing and the wheels: where it runs [s, d], and at t = 0..1 how thick it is and how high its middle lies. */
   rootRun(o) { return [-o.len / 2, o.len / 2]; }
-  rootAt(o, q) { return o.ang == null ? [o.s + q, this.railD(o, q)] : [o.s + Math.tan(o.ang) * q + Math.sin(q * 2.6 + o.s) * .1 * Math.min(1, (o.len / 2 - o.foot * q) * 2), o.d + q]; }
+  rootAt(o, q) { if (o.path) { const p = this._along(o, q / o.len + .5, 0); return [o.s + p[0], p[1]]; } return o.ang == null ? [o.s + q, this.railD(o, q)] : [o.s + Math.tan(o.ang) * q + (Math.sin(q * 2.3 + o.s) * .13 + Math.sin(q * 5.1 + o.s * 1.7) * .05) * Math.min(1, (o.len / 2 - o.foot * q) * 1.4), o.d + q]; }
   rootLie(o, t, len) {
+    if (o.path) { const p = this._along(o, t, 0), k = this.worn(o.s + p[0], p[1]); return { rad: p[2] * k, y: p[3] * k }; }
     if (o.foot) { // from a tree: u = 0 at the trunk, 1 at the tip
-      const u = o.foot > 0 ? 1 - t : t, e = (1 - u) * len, sink = e < .45 ? 1 - e / .45 : 0, [s, d] = this.rootAt(o, (t - .5) * len), rad = o.r * (1.15 - .62 * u) * (1 - .5 * sink) * this.worn(s, d), up = Math.max(0, 1 - u * len / .8);
-      return { rad, y: rad * .05 - o.r * 1.75 * sink * sink + up * up * .12 };
+      const u = o.foot > 0 ? 1 - t : t, e = (1 - u) * len, sink = e < .45 ? 1 - e / .45 : 0, [s, d] = this.rootAt(o, (t - .5) * len), up = Math.max(0, 1 - u * len / .8), rad = o.r * (1.12 - .68 * u + .3 * up * up) * (1 + .13 * noise(u * len * 2.3 + o.s, 7)) * (1 - .5 * sink) * this.worn(s, d), under = Math.max(0, noise(u * len * .85 + o.s * 3.1, 19) - .25) * (1 - up); // here and there it dips into the soil and comes up again
+      return { rad, y: rad * (.05 - 1.5 * under) - o.r * 1.75 * sink * sink + up * up * .12 };
     }
     const e = Math.min(t, 1 - t) * len, sink = e < .45 ? 1 - e / .45 : 0; return { rad: o.r * (.95 - .38 * Math.abs(t * 2 - .7) ** 1.5) * (1 - .5 * sink), y: o.r * (.05 - 1.75 * sink * sink) };
   }
@@ -366,6 +388,28 @@ export class Track {
       for (const e of [-1, 1]) if (r() < .7) grow(this.offRoots, d - q * (.45 + r() * .2), e * (1 + r() * .15), .85); // along the edge of the trail
     }
   }
+  /** A branch off root `o` at t: it leaves at an angle, bends, tapers and dives into the soil. `along`: it swings round to run with the trail, where a front wheel can catch on it. */
+  _branch(r, o, t, len, fat, along) {
+    const [a, b] = this.rootRun(o), q = a + (b - a) * t, [s0, d0] = this.rootAt(o, q), [s1, d1] = this.rootAt(o, q + .1 * (o.foot ? -o.foot : 1)), run = Math.atan2(d1 - d0, s1 - s0), root = this.rootLie(o, t, b - a), w = root.rad * fat, n = Math.max(6, Math.round(len / .16)), path = [];
+    const e = along ? (Math.cos(run) >= 0 ? 1 : -1) * (Math.abs(Math.cos(run)) < .35 && r() < .5 ? -1 : 1) : 0, turn = (r() < .5 ? -1 : 1) * (.5 + r() * .55), ph = r() * 9, sway = .22 + r() * .2, drift = (r() - .5) * .16; let x = 0, d = d0, g = along ? Math.atan2(Math.sin(run) * .8, e * .75) : run + turn;
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, end = Math.max(0, (u - .72) / .28), rad = w * (1.05 - .7 * u) * (1 + .14 * noise(i * .6 + ph, 3)), under = Math.max(0, noise(i * .35 + ph, 11) - .3); path.push([x, d, rad, i ? rad * (-.12 - 1.1 * under) - w * 1.5 * end * end : root.y]);
+      if (along) { const aim = e > 0 ? 0 : Math.PI, bend = Math.atan2(Math.sin(aim - g), Math.cos(aim - g)); g += bend * .42; const l = g + sway * Math.sin(i * .55 + ph) + drift, c = Math.cos(l) * e; x += e * Math.max(.45, c) * len / n; d += Math.sin(l) * len / n; } else { g += (noise(i * .5 + ph, 5)) * .55 - turn * .05; x += Math.cos(g) * len / n; d += Math.sin(g) * len / n; }
+    }
+    return { s: s0, d: d0, r: w, path, len };
+  }
+  /** Side roots of every root. Some run with the trail: slippery rails in the wet, always clear of the race line. The rest are short and only bumpy. */
+  _branches() {
+    const r = makeRng(131), T = this; this.shoots = []; const swings = [];
+    for (const o of this.roots) for (let n = r() < .75 ? 1 : 2; n > 0; n--) for (let tries = 0; tries < 5; tries++) {
+      const u = .25 + r() * .5, b = this._branch(r, o, o.foot > 0 ? 1 - u : u, 1.5 + r() * 2.3, .62 + r() * .2, true), W = this.width(o.s), mid = b.path[b.path.length >> 1][0];
+      if (b.path.some(([x, d], i) => Math.abs(d) > W - .1 || (i > 2 && Math.abs(d - T.line(b.s + x)) < (T.fast ? .7 : .52))) || swings.some((q) => Math.abs(q.s - b.s - mid) < 1.6 && Math.abs(q.d - b.path[b.path.length >> 1][1]) < .3)) continue;
+      b.s = b.s + mid; b.d = b.path[b.path.length >> 1][1]; for (const p of b.path) p[0] -= mid; b.len = Math.abs(b.path[b.path.length - 1][0] - b.path[0][0]); b.branch = true; swings.push(b); break;
+    }
+    for (const o of [...this.roots, ...this.offRoots, ...this.rails]) for (let n = 1 + Math.floor(r() * 2.6); n > 0; n--) { const u = .18 + r() * .64, b = this._branch(r, o, o.foot > 0 ? 1 - u : u, .35 + r() * .8, .4 + r() * .25, false); if (b.r > .012) this.shoots.push(b); }
+    for (const o of swings) if (r() < .7) { const b = this._branch(r, o, .3 + r() * .4, .3 + r() * .6, .6, false); if (b.r > .01) this.shoots.push(b); }
+    this.rails.push(...swings);
+  }
   /** The part of a downhill loop nobody rides: no trail is drawn there. */
   gone(s) { return !!this.run && s > this.run + 75 && s < this.L - 25; }
   /** How far a race goes: so many laps, or to the bottom of a downhill course. 999 laps means riding round and round behind the menu. */
@@ -376,7 +420,7 @@ export class Track {
     const p = this.at(s, q * (this.width(s) + out + .2)), n = this.nearest(p.x, p.z); return Math.abs(n.d) > this.width(n.s) + .8 && this.free(p.x, p.z, s, 1);
   }
   _rootBeads() { // every root as a row of round beads for the tyres to roll over
-    this.beads = new Map(); for (const o of [...this.roots, ...this.rails, ...this.offRoots]) { const [a, b] = this.rootRun(o), n = Math.ceil((b - a) / .09); for (let i = 0; i <= n; i++) {
+    this.beads = new Map(); for (const o of [...this.roots, ...this.rails, ...this.offRoots, ...this.shoots]) { const [a, b] = this.rootRun(o), n = Math.ceil((b - a) / (o.path ? .06 : .09)); for (let i = 0; i <= n; i++) {
       const [s0, d] = this.rootAt(o, a + (b - a) * i / n), s = this.wrap(s0), p = this.at(s, d), { rad, y } = this.rootLie(o, i / n, b - a); if (y + rad < .01) continue;
       const k = Math.floor(s / 2); if (!this.beads.has(k)) this.beads.set(k, []); this.beads.get(k).push({ x: p.x, z: p.z, r: rad, y: (Math.abs(d) <= this.width(s) ? this.surf(s, d) : this.heightAt(s, d, p.x, p.z)) + y }); } }
   }
@@ -428,7 +472,7 @@ export class Track {
       if (f.type === 'rocks' && !f.steep) for (let s = f.s0; s < f.s1; s += f.light ? 1.9 : .8) for (let q = 0; q < (f.light ? 1 : 3); q++) {
         const W = this.width(s), d = (r() * 2 - 1) * W * 1.1, big = !f.light && r() < .5, R = big ? .3 + r() * .3 : .13 + r() * .13;
         const ss = s + r() * .8, gap = Math.abs(d - this.line(ss)) - R; if (gap < (this.fast ? (big ? FLOW.rock : .4) : big ? .42 : .15)) continue;
-        this.rocks.push({ s: ss, d, r: R, h: R * (.3 + r() * .3), rot: r() * 6, ...this.at(ss, d) });
+        const o = { s: ss, d, r: R, h: R * (.3 + r() * .3), rot: r() * 6, ...this.at(ss, d) }; if (!big && o.rot % 1 < .34 && gap > (this.fast ? FLOW.rock : .42)) { o.sharp = true; o.h = R * (.7 + o.rot % .3); } this.rocks.push(o);
       }
       if (f.type === 'roots') for (let [s, e] = f.dice || [f.s0, f.s1]; s < e; s += 1.1 + r() * 1.5) r(), r(), r(), r(); // roots have their own dice now; this keeps every rock where it has always been
     }
@@ -441,7 +485,7 @@ export class Track {
       const W = this.width(s), d = (g() * 2 - 1) * W * 1.1, big = g() < .6, R = big ? .34 + g() * .32 : .14 + g() * .14, h = R * (.38 + g() * .3), ss = s + g() * .75, rot = g() * 6, sharp = !big && g() < .2; if (Math.abs(d - this.line(ss)) - R < (this.fast ? FLOW.rock : big || sharp ? .42 : .2)) continue;
       const p = this.at(ss, d); if (this.rocks.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.r + R) * .7)) continue; this.rocks.push({ s: ss, d, r: R, h, rot, ...(sharp ? { sharp } : {}), ...p });
     }
-    this._glades(); this._rootGardens(); this._longRoots(); this._chop(); this._bendRuts();
+    this._glades(); this._rootGardens(); this._longRoots(); this._branches(); this._chop(); this._bendRuts();
     this.rockB = new Map(); this.rootB = new Map();
     const put = (m, o) => { const k = Math.floor(o.s / 4); if (!m.has(k)) m.set(k, []); m.get(k).push(o); };
     this.rocks.forEach((o) => put(this.rockB, o)); this.roots.forEach((o) => put(this.rootB, o));

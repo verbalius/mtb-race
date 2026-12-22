@@ -2,7 +2,7 @@
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-const { outputFiles } = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife', target: 'es2020', charset: 'utf8', write: false });
+const { outputFiles } = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife', target: 'es2020', charset: 'utf8', loader: { '.mp3': 'binary' }, write: false });
 const js = outputFiles[0].text.replaceAll('</script', '<\\/script');
 const html = readFileSync('src/index.html', 'utf8'), tag = '<script src="game.js"></script>';
 if (!html.includes(tag)) throw new Error('script tag not found in src/index.html');
