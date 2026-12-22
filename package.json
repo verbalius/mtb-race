@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "esbuild src/main.js --bundle --sourcemap=inline --format=iife --outfile=src/game.js --servedir=src --serve=5178",
-    "test": "node --test test/"
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
