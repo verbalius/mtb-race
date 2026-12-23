@@ -5,12 +5,15 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "esbuild src/main.js --bundle --loader:.mp3=binary --sourcemap=inline --format=iife --outfile=src/game.js --servedir=src --serve=5178",
-    "test": "node --test \"test/*.test.js\""
+    "dev": "esbuild src/main.js --bundle --loader:.mp3=binary --loader:.wav=binary --sourcemap=inline --format=iife --outfile=src/game.js --servedir=src --serve=5178",
+    "test": "node --test \"test/*.test.js\"",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
     "peerjs": "^1.5.5",
+    "prettier": "3.10.3",
     "three": "^0.188.0"
   }
 }

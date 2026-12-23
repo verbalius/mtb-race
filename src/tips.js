@@ -3,15 +3,23 @@ const brake = (o) => (o.brakes === 'two' ? '[S] and [X]' : '[↓]');
 /** advice for each kind of obstacle; `o` is the menu options, so the keys always match the player's setup */
 export const TIPS = {
   rocksLight: () => 'Loose rocks roll under the tyres. Keep pedalling smoothly and don’t steer sharply.',
-  rocks: () => 'Rock garden: weave through the gaps. Stop pedalling before a hit: loose arms and legs soak it up. The pointed rocks cut tyres.',
-  steepRocks: () => 'Steep rock garden: brake before it, not in it. Pick the gap at the top, look at the bottom, and let the bike roll.',
-  narrow: () => 'Narrow: look where you want to go, not at the rocks beside you. Small, early taps on the steering keep you on it.',
-  roots: () => 'Roots: cross them straight, off the brakes. In the wet they are as slippery as ice. [space] hops over them.',
-  long: () => 'These roots run along the trail. Stay between them, or cross at a sharp angle: a shallow one takes your front wheel away.',
+  rocks: () =>
+    'Rock garden: weave through the gaps. Stop pedalling before a hit: loose arms and legs soak it up. The pointed rocks cut tyres.',
+  steepRocks: () =>
+    'Steep rock garden: brake before it, not in it. Pick the gap at the top, look at the bottom, and let the bike roll.',
+  chute: () =>
+    'Steep chute: get your speed down before the edge. Halfway down there is hardly any grip left for the brakes, so stay straight and let it roll out.',
+  narrow: () =>
+    'Narrow: look where you want to go, not at the rocks beside you. Small, early taps on the steering keep you on it.',
+  roots: () =>
+    'Roots: cross them straight, off the brakes. In the wet they are as slippery as ice. [space] hops over them.',
+  long: () =>
+    'These roots run along the trail. Stay between them, or cross at a sharp angle: a shallow one takes your front wheel away.',
   ruts: () => 'Ruts grab your wheels. To get out, slow down and steer harder, or hop out with [space].',
   camber: () => 'The trail tilts sideways here. Steer gently uphill and stay off the brakes.',
   edge: () => 'Exposed ridge: a long way down on the right. Stay in the middle.',
-  drop: () => 'Drop: the left side is a gentle ramp. For the sheer side keep your speed up, because rolling off slowly sends you over the bars.',
+  drop: () =>
+    'Drop: the left side is a gentle ramp. For the sheer side keep your speed up, because rolling off slowly sends you over the bars.',
   steps: (o) => `Rock steps: slow down a little with ${brake(o)} and roll down in a straight line.`,
   berms: () => 'Berms: ride up on the banked outside and they hold you through the turn.',
   brakeBumps: () => 'Braking bumps rattle the bike. Brake before them, not on them, or take the smoother side.',
@@ -19,27 +27,58 @@ export const TIPS = {
   mud: () => 'Mud slows you down, and puddles soak the brakes: they howl and bite less until you dry them by braking.',
   bridge: () => 'Boardwalk: narrow, with no rails. Line up early and steer very little.',
   flyover: () => 'The course crosses itself here. Keep pedalling up the ramp and stay in the middle.',
-  rollers: () => 'Rollers: pump them. Press [↑] as you come over each crest and let go on the way up. In rhythm, every wave gives you speed.',
-  jump: () => 'Jump: hold your speed and take off straight. [space] at the lip gives you more height, and holding [W] in the air is a whip: let go to land straight.',
+  rollers: () =>
+    'Rollers: pump them. Press [↑] as you come over each crest and let go on the way up. In rhythm, every wave gives you speed.',
+  jump: () =>
+    'Jump: hold your speed and take off straight. [space] at the lip gives you more height, and holding [W] in the air is a whip: let go to land straight.',
   double: () => 'Double: there is a gap between the two mounds, so [shift] sprint at it to clear it.',
-  start: () => 'Hold [↑] to pedal and steer with [←] [→]. [R] puts you back on the trail if you get lost.',
-  gears: (o) => (o.gears === 'auto' ? 'A climb: the bike shifts for you. Watch the needle at the bottom, the middle is comfortable.' : 'A climb: press [Z] for easier gears before your legs slow down, then [A] for harder ones on the flat.'),
+  start: () =>
+    'Hold [↑] to pedal and steer with [←] [→]. [R] puts you back on the trail if you get lost, and [backspace] starts again.',
+  gears: (o) =>
+    o.gears === 'auto'
+      ? 'A climb: the bike shifts for you. Watch the needle at the bottom, the middle is comfortable.'
+      : 'A climb: press [Z] for easier gears before your legs slow down, then [A] for harder ones on the flat.',
   sprint: () => 'Hold [shift] to sprint. It drains stamina, which comes back when you coast or spin an easy gear.',
   feed: () => 'Feed zone: ride slowly past the table to grab a bottle or a snack. [D] drinks, [C] eats.',
-  tech: () => 'This is also the tech zone, where a mechanic changes a wheel. Press [F] any time to get a flat and practise: let go of [↑] to fix it yourself, or run here.',
-  brakes: (o) => `Downhill: brake with ${brake(o)} before the turns, not in them.` + (o.brakes === 'two' ? ' Too much [S] tips you over the front.' : ''),
+  tech: () =>
+    'This is also the tech zone, where a mechanic changes a wheel. Press [F] any time to get a flat and practise: let go of [↑] to fix it yourself, or run here.',
+  brakes: (o) =>
+    `Downhill: brake with ${brake(o)} before the turns, not in them.` +
+    (o.brakes === 'two' ? ' Too much [S] tips you over the front.' : ''),
   finish: () => 'Last stretch: [shift] sprint for the line. Then try it again in the rain.',
 };
 const kind = (f) => (f.type === 'rocks' && f.light ? 'rocksLight' : f.steep ? 'steepRocks' : f.type);
 /** every tip on a course as { s0, s1, key }, in riding order */
 export function tipsOn(track) {
-  const L = track.course.tips || [], own = track.callouts.filter((c) => c.label === 'long roots');
-  return [...L.map(([a, b, key]) => ({ s0: track.sAt(a), s1: track.sAt(b), key })),
-    ...track.features.map((f) => ({ s0: f.s0, s1: f.s1 + (['drop', 'jump', 'double'].includes(f.type) ? 3 : 0), key: kind(f) })),
-    ...own.map((c) => ({ s0: c.s, s1: c.s + 13, key: 'long' })), ...track.chop.filter((c) => !L.some(([a, b]) => track.sAt(b) > c.s0 && track.sAt(a) < c.s1)).map((c) => ({ s0: c.s0, s1: c.s1, key: c.brake ? 'brakeBumps' : 'bumps' })),
-    ...track.flyovers.map((f) => ({ s0: f.s0, s1: f.over, key: 'flyover' }))].sort((a, b) => a.s0 - b.s0);
+  const L = track.course.tips || [],
+    own = track.callouts.filter((c) => c.label === 'long roots');
+  return [
+    ...L.map(([a, b, key]) => ({ s0: track.sAt(a), s1: track.sAt(b), key })),
+    ...track.features.map((f) => ({
+      s0: f.s0,
+      s1: f.s1 + (['drop', 'jump', 'double'].includes(f.type) ? 3 : 0),
+      key: kind(f),
+    })),
+    ...own.map((c) => ({ s0: c.s, s1: c.s + 13, key: 'long' })),
+    ...track.chop
+      .filter((c) => !L.some(([a, b]) => track.sAt(b) > c.s0 && track.sAt(a) < c.s1))
+      .map((c) => ({ s0: c.s0, s1: c.s1, key: c.brake ? 'brakeBumps' : 'bumps' })),
+    ...track.flyovers.map((f) => ({ s0: f.s0, s1: f.over, key: 'flyover' })),
+  ].sort((a, b) => a.s0 - b.s0);
 }
 const AHEAD = 45; // metres of warning: about six seconds
 export const HOLD = 3.5; // seconds a tip stays up at least, so there is time to read it
 /** the tip for a rider at s: the obstacle under the wheels, else the next one within reach. A long obstacle gives way once it has had its turn, so nothing is announced too late. */
-export function tipAt(list, s) { let on = null; for (const t of list) { if (t.s1 < s) continue; if (t.s0 - s > AHEAD) break; if (t.s0 <= s) { on = t; continue; } return on && (s - on.s0 < 10 || t.s0 - s > 37) ? on : t; } return on; }
+export function tipAt(list, s) {
+  let on = null;
+  for (const t of list) {
+    if (t.s1 < s) continue;
+    if (t.s0 - s > AHEAD) break;
+    if (t.s0 <= s) {
+      on = t;
+      continue;
+    }
+    return on && (s - on.s0 < 10 || t.s0 - s > 37) ? on : t;
+  }
+  return on;
+}

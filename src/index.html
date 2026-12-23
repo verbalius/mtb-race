@@ -1,108 +1,1853 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Loam: mountain bike racing</title>
-<meta name="description" content="Realistic mountain bike racing: cross-country, 4-cross and downhill, in the browser.">
-<style>
-:root{--cream:#fff8ea;--ink:#1d2c2b;--red:#dc4a38;--gold:#efb648;--blue:#4fb6d8;font-family:"Avenir Next","Century Gothic","Segoe UI",sans-serif;color:var(--cream)}
-*{box-sizing:border-box;margin:0}body{overflow:hidden;background:#a9bcae;height:100vh;user-select:none;-webkit-user-select:none}
-#view{position:fixed;inset:0;width:100%;height:100%;display:block}
-#loading{position:fixed;inset:0;display:grid;place-items:center;background:#93a95a;font-size:22px;z-index:9}
-.panel{display:none;position:fixed;z-index:5}
-#hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;text-shadow:0 1px 5px rgba(20,34,34,.55);font-weight:500}
-[data-mode=race] #hud,[data-mode=pause] #hud{opacity:1}
-#tl{position:absolute;left:32px;top:24px}#tl .p{font-size:76px;font-weight:600;line-height:.95;letter-spacing:-.04em}#field{font-size:26px;opacity:.8;letter-spacing:0}
-#board{position:absolute;left:32px;top:222px;width:232px;font-size:15px;font-variant-numeric:tabular-nums;text-shadow:none;opacity:0;transform:translateX(-14px);transition:opacity .3s,transform .3s}#board.on{opacity:1;transform:none}#board .ttl{font-weight:600;padding:0 0 5px 10px;border-left:4px solid #e2502b;margin-bottom:5px;line-height:1.1;padding-bottom:0;text-shadow:0 1px 3px rgba(20,34,34,.7)}#board .w{display:flex;gap:9px;padding:3px 9px;background:rgba(20,30,34,.78);color:#fff8ea;border-left:4px solid var(--c)}#board .w.first{background:#fff8ea;color:#1d2c2b}#board .w.me{font-weight:700}#board .w span:nth-child(1){width:1em;opacity:.7}#board .w span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#tl .r{font-size:18px;margin-top:6px;font-variant-numeric:tabular-nums}#tl .r span+span{margin-left:14px}#gap,#weather{font-size:14px;opacity:.9;margin-top:3px}
-#tr{position:absolute;right:24px;top:18px;display:flex;align-items:center;gap:16px}#profile{background:rgba(20,34,34,.5);border-radius:5px;padding:6px 8px 0;box-sizing:content-box}
-#bl{position:absolute;left:32px;bottom:28px;width:270px}.m{margin-top:12px}.m label{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px}
-.t{height:9px;background:rgba(20,34,34,.42);overflow:hidden;border-radius:5px}.t i{display:block;height:100%;transform-origin:left;background:var(--cream)}#fuel{position:relative;height:14px}#fuel i{position:absolute;inset:0}#energy{background:var(--gold)!important;opacity:.5}#water{background:var(--blue)!important}.t.low #stamina,.t.low #water{background:var(--red)!important}
-#sup{display:flex;gap:26px;align-items:end;font-size:14px;height:34px}#sup div{display:flex;gap:6px;align-items:end}#sup em{font-style:normal;opacity:.75}
-.bottle{width:13px;height:28px;border-radius:4px 4px 3px 3px;background:rgba(20,34,34,.42);display:flex;align-items:end;overflow:hidden;border:1.5px solid var(--cream)}.bottle i{width:100%;background:var(--blue)}#heart{display:flex;align-items:center;gap:7px;font-size:14px;margin-top:12px}#heart b{font-size:26px;font-weight:600;line-height:1;min-width:46px;font-variant-numeric:tabular-nums}#hicon{width:22px;fill:var(--cream);animation:beat 1s infinite}@keyframes beat{0%,60%,100%{transform:scale(1)}20%{transform:scale(1.22)}}#heart .t{flex:1;height:5px;margin-left:6px;opacity:0}#redline{background:var(--red)!important;transform:scaleX(0)}#heart.high #hicon{fill:var(--gold)}#heart.red #hicon,#heart.bonk #hicon{fill:var(--red)}#heart.red .t,#heart.bonk .t{opacity:1}#heart.bonk b{background:var(--red);padding:2px 6px;border-radius:3px}
-[hidden],.feed[hidden]{display:none!important}.snack{width:22px;height:11px;background:var(--gold);border-left:6px solid var(--red);border-radius:2px;margin-bottom:3px}
-#br{position:absolute;right:32px;bottom:26px;text-align:right}#br .s{font-size:64px;font-weight:600;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#br .s small{font-size:17px;letter-spacing:0;font-weight:500;margin-left:6px}
-#gbox{font-size:15px;margin-bottom:8px;white-space:nowrap}#gbox b{font-size:26px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}#gbox small{font-size:14px;opacity:.85;margin-right:12px;font-variant-numeric:tabular-nums}#gbox .t{height:5px;width:150px;margin:5px 0 0 auto}#gbar{transition:background .15s}#gbox.hard #gbar{background:var(--gold)}#gbox.bad #gbar{background:var(--red)}[data-watch] #gbox{display:none}
-#gears{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);--cols:74px 190px 74px}#gears>div:first-child,#gauge{display:grid;grid-template-columns:var(--cols);column-gap:12px;align-items:center}#gears .g{font-size:20px;text-align:right;white-space:nowrap;align-self:end}#cogs{display:flex;gap:4px;align-items:end}#cogs i{flex:1;background:rgba(255,248,234,.65);border-radius:2px}#cogs i.on{background:var(--red)}
-#cogs i:nth-child(1){height:34px}#cogs i:nth-child(2){height:31px}#cogs i:nth-child(3){height:28px}#cogs i:nth-child(4){height:25px}#cogs i:nth-child(5){height:23px}#cogs i:nth-child(6){height:21px}#cogs i:nth-child(7){height:19px}#cogs i:nth-child(8){height:17px}#cogs i:nth-child(9){height:15px}#cogs i:nth-child(10){height:13px}#cogs i:nth-child(11){height:11px}#cogs i:nth-child(12){height:9px}
-#gauge{margin-top:9px;font-size:13px;white-space:nowrap;transition:opacity .2s}#gauge span:first-child{text-align:right}#gauge .track{position:relative;height:11px;border-radius:6px;background:linear-gradient(90deg,#d63a28 0,#f0922e 20%,#6fae4a 37%,#5da544 63%,#f0922e 80%,#d63a28);box-shadow:0 0 0 2px rgba(20,34,34,.45)}#needle{position:absolute;top:-5px;left:50%;width:5px;height:21px;margin-left:-2.5px;border-radius:3px;background:var(--cream);box-shadow:0 0 0 2px var(--ink)}
-#cadence{font-size:15px;height:20px;line-height:20px;white-space:nowrap;align-self:end;justify-self:start}#cadence.warn{color:var(--ink);background:var(--gold);text-shadow:none;padding:0 8px;border-radius:3px}
-#callout{position:absolute;top:26px;left:50%;transform:translateX(-50%);display:flex;gap:14px;font-size:21px;padding:8px 18px;border-radius:4px;background:var(--cream);color:var(--ink);text-shadow:none;opacity:0;transition:opacity .2s;white-space:nowrap}#callout.on{opacity:1}#noted{font-variant-numeric:tabular-nums;min-width:52px;text-align:right}#callout.alert{background:var(--red);color:var(--cream)}#callout.zone{background:#2f7788;color:var(--cream)}
-#tip{position:absolute;top:200px;left:32px;width:min(290px,30vw);box-sizing:border-box;padding:10px 16px;border-radius:4px;background:rgba(20,34,34,.78);color:var(--cream);font-size:17px;line-height:1.45;text-wrap:pretty;opacity:0;transition:opacity .2s}#tip.on{opacity:1}#msg{position:absolute;top:21%;left:0;right:0;text-align:center;font-size:25px;opacity:0;transition:opacity .25s}#msg.on{opacity:1}#msg.big{font-size:64px;font-weight:600;letter-spacing:-.03em;top:16%}
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Loam: mountain bike racing</title>
+    <meta
+      name="description"
+      content="Realistic mountain bike racing: cross-country, 4-cross and downhill, in the browser."
+    />
+    <style>
+      :root {
+        --cream: #fff8ea;
+        --ink: #1d2c2b;
+        --red: #dc4a38;
+        --gold: #efb648;
+        --blue: #4fb6d8;
+        font-family: 'Avenir Next', 'Century Gothic', 'Segoe UI', sans-serif;
+        color: var(--cream);
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        overflow: hidden;
+        background: #a9bcae;
+        height: 100vh;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #view {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #93a95a;
+        font-size: 22px;
+        z-index: 9;
+      }
+      .panel {
+        display: none;
+        position: fixed;
+        z-index: 5;
+      }
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.4s;
+        text-shadow: 0 1px 5px rgba(20, 34, 34, 0.55);
+        font-weight: 500;
+      }
+      [data-mode='race'] #hud,
+      [data-mode='offer'] #hud,
+      [data-mode='pause'] #hud {
+        opacity: 1;
+      }
+      #tl {
+        position: absolute;
+        left: 32px;
+        top: 24px;
+      }
+      /* a run against the clock, the way downhill looks on television */
+      #tl:has(#tv:not([hidden])) > :is(.p, .r, #gap) {
+        display: none;
+      }
+      #tv {
+        font-family: 'Helvetica Neue', Arial, sans-serif;
+        font-variant-numeric: tabular-nums;
+        color: #fff;
+        margin-bottom: 10px;
+      }
+      #tv .top {
+        display: flex;
+        align-items: stretch;
+        height: 36px;
+        line-height: 36px;
+        text-shadow: none;
+      }
+      #tvclock {
+        min-width: 116px;
+        padding: 0 14px;
+        text-align: right;
+        font-size: 23px;
+        font-weight: 800;
+        background: linear-gradient(90deg, rgba(92, 128, 36, 0), rgba(92, 128, 36, 0.92) 35%);
+      }
+      #tv .who {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 0 8px 0 10px;
+        font-size: 19px;
+        background: rgba(38, 32, 30, 0.86);
+        border-left: 9px solid #fff;
+        white-space: nowrap;
+      }
+      #tvname b {
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+      #tvno {
+        min-width: 50px;
+        height: 23px;
+        line-height: 23px;
+        text-align: center;
+        font-weight: 900;
+        font-stretch: expanded;
+        background: #fff;
+        color: #1a1a1a;
+      }
+      #tvsplits {
+        margin-top: 20px;
+        font-size: 16px;
+        font-weight: 800;
+      }
+      #tvsplits:empty {
+        display: none;
+      }
+      #tvsplits .ttl {
+        margin: 0 0 7px 28px;
+        font-weight: 900;
+        font-stretch: expanded;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      #tvsplits .s {
+        display: flex;
+        align-items: center;
+        margin-bottom: 3px;
+      }
+      #tvsplits .s > i {
+        width: 28px;
+        font-style: normal;
+      }
+      #tvsplits .s > span {
+        width: 126px;
+        box-sizing: border-box;
+        padding: 0 8px;
+        line-height: 26px;
+        text-align: right;
+        text-shadow: none;
+        background: rgba(38, 32, 30, 0.86);
+      }
+      #tvsplits .up > span {
+        background: rgba(44, 118, 52, 0.92);
+      }
+      #tvsplits .down > span {
+        background: rgba(140, 36, 46, 0.92);
+      }
+      #tvsplits small {
+        font-size: inherit;
+        font-weight: 400;
+      }
+      #tvsplits .new {
+        animation: tvin 0.45s ease-out;
+      }
+      @keyframes tvin {
+        from {
+          transform: translateX(-24px);
+          opacity: 0;
+        }
+      }
+      #tl .p {
+        font-size: 76px;
+        font-weight: 600;
+        line-height: 0.95;
+        letter-spacing: -0.04em;
+      }
+      #field {
+        font-size: 26px;
+        opacity: 0.8;
+        letter-spacing: 0;
+      }
+      #board {
+        position: absolute;
+        left: 32px;
+        top: 222px;
+        width: 232px;
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+        text-shadow: none;
+        opacity: 0;
+        transform: translateX(-14px);
+        transition:
+          opacity 0.3s,
+          transform 0.3s;
+      }
+      #board.on {
+        opacity: 1;
+        transform: none;
+      }
+      #board .ttl {
+        font-weight: 600;
+        padding: 0 0 5px 10px;
+        border-left: 4px solid #e2502b;
+        margin-bottom: 5px;
+        line-height: 1.1;
+        padding-bottom: 0;
+        text-shadow: 0 1px 3px rgba(20, 34, 34, 0.7);
+      }
+      #board .w {
+        display: flex;
+        gap: 9px;
+        padding: 3px 9px;
+        background: rgba(20, 30, 34, 0.78);
+        color: #fff8ea;
+        border-left: 4px solid var(--c);
+      }
+      #board .w.first {
+        background: #fff8ea;
+        color: #1d2c2b;
+      }
+      #board .w.me {
+        font-weight: 700;
+      }
+      #board .w span:nth-child(1) {
+        width: 1em;
+        opacity: 0.7;
+      }
+      #board .w span:nth-child(2) {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #tl .r {
+        font-size: 18px;
+        margin-top: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      #tl .r span + span {
+        margin-left: 14px;
+      }
+      #gap,
+      #weather {
+        font-size: 14px;
+        opacity: 0.9;
+        margin-top: 3px;
+      }
+      #tr {
+        position: absolute;
+        right: 24px;
+        top: 18px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      #profile {
+        background: rgba(20, 34, 34, 0.5);
+        border-radius: 5px;
+        padding: 6px 8px 0;
+        box-sizing: content-box;
+      }
+      #bl {
+        position: absolute;
+        left: 32px;
+        bottom: 28px;
+        width: 270px;
+      }
+      .m {
+        margin-top: 12px;
+      }
+      .m label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 14px;
+        margin-bottom: 5px;
+      }
+      .t {
+        height: 9px;
+        background: rgba(20, 34, 34, 0.42);
+        overflow: hidden;
+        border-radius: 5px;
+      }
+      .t i {
+        display: block;
+        height: 100%;
+        transform-origin: left;
+        background: var(--cream);
+      }
+      #fuel {
+        position: relative;
+        height: 14px;
+      }
+      #fuel i {
+        position: absolute;
+        inset: 0;
+      }
+      #energy {
+        background: var(--gold) !important;
+        opacity: 0.5;
+      }
+      #water {
+        background: var(--blue) !important;
+      }
+      .t.low #stamina,
+      .t.low #water {
+        background: var(--red) !important;
+      }
+      #sup {
+        display: flex;
+        gap: 26px;
+        align-items: end;
+        font-size: 14px;
+        height: 34px;
+      }
+      #sup div {
+        display: flex;
+        gap: 6px;
+        align-items: end;
+      }
+      #sup em {
+        font-style: normal;
+        opacity: 0.75;
+      }
+      .bottle {
+        width: 13px;
+        height: 28px;
+        border-radius: 4px 4px 3px 3px;
+        background: rgba(20, 34, 34, 0.42);
+        display: flex;
+        align-items: end;
+        overflow: hidden;
+        border: 1.5px solid var(--cream);
+      }
+      .bottle i {
+        width: 100%;
+        background: var(--blue);
+      }
+      #heart {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 14px;
+        margin-top: 12px;
+      }
+      #heart b {
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1;
+        min-width: 46px;
+        font-variant-numeric: tabular-nums;
+      }
+      #hicon {
+        width: 22px;
+        fill: var(--cream);
+        animation: beat 1s infinite;
+      }
+      @keyframes beat {
+        0%,
+        60%,
+        100% {
+          transform: scale(1);
+        }
+        20% {
+          transform: scale(1.22);
+        }
+      }
+      #heart .t {
+        flex: 1;
+        height: 5px;
+        margin-left: 6px;
+        opacity: 0;
+      }
+      #redline {
+        background: var(--red) !important;
+        transform: scaleX(0);
+      }
+      #heart.high #hicon {
+        fill: var(--gold);
+      }
+      #heart.red #hicon,
+      #heart.bonk #hicon {
+        fill: var(--red);
+      }
+      #heart.red .t,
+      #heart.bonk .t {
+        opacity: 1;
+      }
+      #heart.bonk b {
+        background: var(--red);
+        padding: 2px 6px;
+        border-radius: 3px;
+      }
+      [hidden],
+      .feed[hidden] {
+        display: none !important;
+      }
+      .snack {
+        width: 22px;
+        height: 11px;
+        background: var(--gold);
+        border-left: 6px solid var(--red);
+        border-radius: 2px;
+        margin-bottom: 3px;
+      }
+      #br {
+        position: absolute;
+        right: 32px;
+        bottom: 26px;
+        text-align: right;
+      }
+      #br .s {
+        font-size: 64px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      #br .s small {
+        font-size: 17px;
+        letter-spacing: 0;
+        font-weight: 500;
+        margin-left: 6px;
+      }
+      #gbox {
+        font-size: 15px;
+        margin-bottom: 8px;
+        white-space: nowrap;
+      }
+      #gbox b {
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      #gbox small {
+        font-size: 14px;
+        opacity: 0.85;
+        margin-right: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      #gbox .t {
+        height: 5px;
+        width: 150px;
+        margin: 5px 0 0 auto;
+      }
+      #gbar {
+        transition: background 0.15s;
+      }
+      #gbox.hard #gbar {
+        background: var(--gold);
+      }
+      #gbox.bad #gbar {
+        background: var(--red);
+      }
+      [data-watch] #gbox {
+        display: none;
+      }
+      #gears {
+        position: absolute;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        --cols: 74px 190px 74px;
+      }
+      #gears > div:first-child,
+      #gauge {
+        display: grid;
+        grid-template-columns: var(--cols);
+        column-gap: 12px;
+        align-items: center;
+      }
+      #gears .g {
+        font-size: 20px;
+        text-align: right;
+        white-space: nowrap;
+        align-self: end;
+      }
+      #cogs {
+        display: flex;
+        gap: 4px;
+        align-items: end;
+      }
+      #cogs i {
+        flex: 1;
+        background: rgba(255, 248, 234, 0.65);
+        border-radius: 2px;
+      }
+      #cogs i.on {
+        background: var(--red);
+      }
+      #gauge {
+        margin-top: 9px;
+        font-size: 13px;
+        white-space: nowrap;
+        transition: opacity 0.2s;
+      }
+      #gauge span:first-child {
+        text-align: right;
+      }
+      #gauge .track {
+        position: relative;
+        height: 11px;
+        border-radius: 6px;
+        background: linear-gradient(90deg, #d63a28 0, #f0922e 20%, #6fae4a 37%, #5da544 63%, #f0922e 80%, #d63a28);
+        box-shadow: 0 0 0 2px rgba(20, 34, 34, 0.45);
+      }
+      #needle {
+        position: absolute;
+        top: -5px;
+        left: 50%;
+        width: 5px;
+        height: 21px;
+        margin-left: -2.5px;
+        border-radius: 3px;
+        background: var(--cream);
+        box-shadow: 0 0 0 2px var(--ink);
+      }
+      #cadence {
+        font-size: 15px;
+        height: 20px;
+        line-height: 20px;
+        white-space: nowrap;
+        align-self: end;
+        justify-self: start;
+      }
+      #cadence.warn {
+        color: var(--ink);
+        background: var(--gold);
+        text-shadow: none;
+        padding: 0 8px;
+        border-radius: 3px;
+      }
+      #callout {
+        position: absolute;
+        top: 26px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 14px;
+        font-size: 21px;
+        padding: 8px 18px;
+        border-radius: 4px;
+        background: var(--cream);
+        color: var(--ink);
+        text-shadow: none;
+        opacity: 0;
+        transition: opacity 0.2s;
+        white-space: nowrap;
+      }
+      #callout.on {
+        opacity: 1;
+      }
+      #noted {
+        font-variant-numeric: tabular-nums;
+        min-width: 52px;
+        text-align: right;
+      }
+      #callout.alert {
+        background: var(--red);
+        color: var(--cream);
+      }
+      #callout.danger::before {
+        content: '!';
+        flex: none;
+        width: 1.35em;
+        line-height: 1.35em;
+        border-radius: 3px;
+        background: #ffd23c;
+        color: #20302f;
+        font-weight: 800;
+        text-align: center;
+      }
+      #callout.zone {
+        background: #2f7788;
+        color: var(--cream);
+      }
+      #tip {
+        position: absolute;
+        top: 200px;
+        left: 32px;
+        width: min(290px, 30vw);
+        box-sizing: border-box;
+        padding: 10px 16px;
+        border-radius: 4px;
+        background: rgba(20, 34, 34, 0.78);
+        color: var(--cream);
+        font-size: 17px;
+        line-height: 1.45;
+        text-wrap: pretty;
+        opacity: 0;
+        transition: opacity 0.2s;
+      }
+      #tip.on {
+        opacity: 1;
+      }
+      #msg {
+        position: absolute;
+        top: 21%;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 25px;
+        opacity: 0;
+        transition: opacity 0.25s;
+      }
+      #msg.on {
+        opacity: 1;
+      }
+      #msg.big {
+        font-size: 64px;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+        top: 16%;
+      }
 
-#wnext,[data-runs] #wbar>kbd:first-child{display:none}[data-runs] #wnext{display:inline}#wbar{display:none;position:absolute;left:50%;bottom:104px;transform:translateX(-50%);align-items:center;gap:12px;padding:9px 16px;border-radius:4px;background:rgba(29,44,43,.85);text-shadow:none;font-size:17px;white-space:nowrap}#wbar b{font-size:21px;font-weight:600}#wdot{width:12px;height:12px;border-radius:50%}#wdoing{min-width:104px;opacity:.85}#wbar small{font-size:13px;opacity:.75}[data-watch] #wbar{display:flex}[data-watch] :is(#bl,#gears){display:none}
-#balance{position:absolute;left:-38px;top:-10px;width:76px;height:7px;border-radius:4px;background:rgba(20,34,34,.5);overflow:hidden;transition:opacity .2s}#balance i{display:block;height:100%;background:var(--cream);transform-origin:left}#balance.low i{background:var(--red)}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
-[data-mode=menu] #menu{display:flex}#menu{inset:0 auto 0 0;width:min(470px,100%);background:rgba(29,44,43,.9);padding:28px 40px;flex-direction:column;justify-content:safe center;gap:16px;overflow:auto}
-[hidden]{display:none!important}.o #card{flex-wrap:nowrap;gap:16px;margin-top:12px;align-items:center}#cmap{width:92px;height:92px;flex:none}#cmap path{fill:none;stroke:var(--cream);stroke-width:7;stroke-linejoin:round}#cmap circle{fill:var(--red)}#card b{font-size:15px;font-weight:600}#menu #card p{font-size:14px;line-height:1.4;margin:3px 0 5px;min-height:4.2em;opacity:.9}#card small{font-size:13px;opacity:.8;font-variant-numeric:tabular-nums}
-.pair{display:flex;gap:16px 26px;flex-wrap:wrap}.pair .o button{padding:6px 10px}
-h1{font-size:72px;font-weight:600;letter-spacing:-.055em;line-height:.85}h2{font-size:52px;font-weight:600;letter-spacing:-.04em;line-height:1}#menu p{font-size:17px;line-height:1.45;opacity:.9;max-width:36ch}
-.o span{display:block;font-size:15px;opacity:.75;margin-bottom:6px}.o div{display:flex;flex-wrap:wrap;gap:6px}.o button{padding:6px 12px;border-radius:4px;background:rgba(255,248,234,.1);font-size:15px}.o button:hover{background:rgba(255,248,234,.2)}.o button[aria-pressed=true]{background:var(--cream);color:var(--ink)}
-[data-mode=menu] #garage{display:flex}#garage{right:24px;bottom:24px;width:360px;max-height:calc(100vh - 48px);overflow:auto;flex-direction:column;gap:16px;padding:22px 24px;border-radius:6px;background:rgba(29,44,43,.9)}h3 b,h3 i{font:inherit}h3{font-size:24px;font-weight:600;letter-spacing:-.02em;display:flex;justify-content:space-between;align-items:baseline}#kg{font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}
-#bikenote,#suspnote,#postnote,#shocknote{font-size:14px;line-height:1.35;opacity:.85;margin-top:7px}#bikenote{min-height:2.6em}#suspnote{min-height:3.9em}#garage .bar{margin-top:9px}#garage p{margin-top:8px;font-size:13.5px;line-height:1.3}#garage .o span{margin-bottom:7px}#garage .o button{padding:6px 12px}.o .barl{display:flex;justify-content:space-between;opacity:1}.barl b{font-weight:600;font-variant-numeric:tabular-nums}.bar{display:block;width:100%;accent-color:var(--red);height:20px;margin:8px 0 0}#garage .ends{margin-top:-12px}.o .ends{justify-content:space-between}.ends small{font-size:13px;opacity:.75}
-dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:14px;align-items:center}dd{height:7px;border-radius:4px;background:rgba(255,248,234,.14);overflow:hidden}dd i{display:block;height:100%;background:var(--gold);transform-origin:left;transition:transform .2s}
-@media(max-width:860px){[data-mode=menu]{overflow:auto!important}#menu,#garage{position:relative!important;width:100%!important;right:auto;bottom:auto;max-height:none;border-radius:0}#hud{display:none}[data-mode=race] #hud{display:block}}
-.go{background:var(--red);padding:13px 30px;font-size:21px;font-weight:600;border-radius:4px;align-self:flex-start}.go:hover{background:#e95f4c}.alt{padding:13px 18px;font-size:17px}.alt:hover{text-decoration:underline}
-#version{font-size:12px;opacity:.55}.keys{display:grid;grid-template-columns:auto 1fr auto 1fr auto 1fr;gap:6px 8px;font-size:13px;align-items:center}kbd{font:inherit;font-weight:600;background:rgba(255,248,234,.14);border-radius:3px;padding:2px 6px;text-align:center}
-#pause,#done{inset:0;place-items:center;background:rgba(29,44,43,.45)}[data-mode=pause] #pause,[data-mode=done] #done{display:grid}.card{background:rgba(29,44,43,.95);padding:36px 42px;border-radius:6px;display:flex;flex-direction:column;gap:18px;min-width:400px}.row{display:flex;gap:6px}
-table{border-collapse:collapse;font-size:17px;font-variant-numeric:tabular-nums}td{padding:4px 12px 4px 0}td:last-child{text-align:right;padding-right:8px}td i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px}tr.me{background:rgba(220,74,56,.55);font-weight:600}td:first-child{padding-left:8px;width:36px}#stats{font-size:14px;opacity:.85;max-width:44ch;line-height:1.5}
-@media(max-width:1180px){#tr{flex-direction:column-reverse;align-items:flex-end;gap:8px}}@media(max-width:1000px){#gears{--cols:62px 140px 62px}#bl{width:210px}}@media(max-height:840px){h1{font-size:56px}#menu{gap:16px;padding:16px 40px}}
-#menu .row{position:sticky;bottom:-17px;z-index:2;background:#20302f;margin:0 -40px;padding:10px 40px 14px}#callout.long{white-space:normal;width:330px;font-size:18px;line-height:1.25;align-items:center}#callout.long #note{flex:1}#skip{position:fixed;left:0;right:0;bottom:24px;text-align:center;font-size:15px;text-shadow:0 1px 5px rgba(20,34,34,.7);display:none;pointer-events:none}[data-mode=podium] #skip{display:block}[data-mode=done] #done{background:none;place-items:center end;padding-right:4vw}@media(max-width:860px){[data-mode=done] #done{place-items:end center;padding:0 0 16px}}#nokeys{inset:0;place-items:center;padding:20px;background:rgba(29,44,43,.8);z-index:6}[data-touch][data-mode=menu] #nokeys{display:grid}#nokeys .card{min-width:0;max-width:420px;padding:28px}#nokeys h2{font-size:36px}#nokeys p{font-size:17px;line-height:1.45}#nokeys .row{flex-wrap:wrap}
-#rider input,#link{font:inherit;font-size:15px;color:var(--cream);background:rgba(255,248,234,.1);border:0;border-radius:4px;padding:6px 10px;min-width:0}#rider input::placeholder{color:var(--cream);opacity:.55}#rider input:focus-visible,#link:focus-visible{outline:2px solid var(--gold)}#rname{flex:1}#rnum{width:70px}#rider>div{gap:8px}#rider #swatches{margin-top:14px;gap:0;flex-wrap:nowrap;justify-content:space-between;padding:0 4px}#garage p,#menu p{text-wrap:pretty}#garage h3{margin-top:4px;margin-bottom:-4px}#garage #swatches button{width:24px;height:24px;padding:0;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,248,234,.35)}#garage #swatches button[aria-pressed=true]{box-shadow:0 0 0 2px #20302f,0 0 0 4px var(--cream)}
-#lobby{background:rgba(255,248,234,.08);border-radius:6px;padding:16px;margin:0 -16px}#menu #lstate{font-size:15px;max-width:none}#lstate.bad{color:#ffb3a4;opacity:1!important}#invite{margin-top:12px;flex-wrap:nowrap!important}#link{flex:1}#people{list-style:none;padding:0;margin:14px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:15px}#people:empty{display:none}#people li{display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden}#people i{width:12px;height:12px;border-radius:50%;flex:none}#people b{font-weight:600;min-width:20px}#lobby .go,#lobby .alt{margin:14px 8px 0 0;font-size:15px;padding:8px 14px;background:rgba(255,248,234,.1)}#lobby .go{background:var(--red)}
-button:disabled{opacity:.55;cursor:default}[data-guest] #modes button,[data-guest] [data-opt=course] button,[data-guest] [data-opt=weather] button,[data-guest] [data-opt=laps] button,[data-guest] [data-opt=level] button{cursor:default;opacity:.45}[data-guest] :is([data-opt],#modes) button[aria-pressed=true]{opacity:1}[data-online] #restart{display:none}#menu,#garage{scrollbar-color:rgba(255,248,234,.3) transparent;scrollbar-width:thin}
-#voice{font-size:14px;margin-top:6px;opacity:.9}#voice.live{color:var(--gold)}#talkbox{margin-top:14px;align-items:center;flex-wrap:nowrap!important;gap:12px!important}#talkbox small{font-size:13px;line-height:1.35;opacity:.85}#mic{flex:none}#people li.talk,#tags .talk{color:var(--gold)}#people li.talk i{box-shadow:0 0 0 3px rgba(239,182,72,.55)}
-#hud kbd,#skip kbd{display:inline-block;min-width:1.55em;padding:.08em .4em .1em;margin:0 .1em;border-radius:.28em;background:#fff8ea;color:#1d2c2b;font-weight:600;line-height:1.3;text-align:center;text-shadow:none;letter-spacing:0;box-shadow:0 .16em 0 #b9b09c,0 .2em .3em rgba(20,34,34,.45)}#callout:not(.alert) kbd,#cadence.warn kbd{background:#2f4140!important;color:#fff8ea!important;box-shadow:0 .16em 0 #0f1a19!important}#sup kbd{margin-bottom:2px}#cadence kbd{line-height:1.05;padding:0 .35em}
-#tags span{position:absolute;left:0;top:0;font-size:14px;font-weight:600;padding:1px 7px 2px;border-radius:3px;background:rgba(29,44,43,.72);border-bottom:3px solid;white-space:nowrap;text-shadow:none}
-</style>
-</head>
-<body data-mode="menu">
-<canvas id="view"></canvas>
-<div id="loading">building the course</div>
-<div id="hud">
-  <div id="tl"><div class="p"><span id="pos">1</span><span id="field">/8</span></div><div class="r"><span id="lapno"></span><span id="clock"></span></div><div id="gap"></div><div id="weather"></div><div id="voice" hidden></div></div>
-  <div id="board" aria-live="off"></div>
-  <div id="tr"><canvas id="profile"></canvas><canvas id="map"></canvas></div>
-  <div id="bl"><div id="sup"><div><kbd>D</kbd> <span id="bottles" style="display:flex;gap:4px"></span></div><div><kbd>C</kbd> <span id="snacks" style="display:flex;gap:4px"></span></div></div>
-    <div id="heart"><svg id="hicon" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21 2.6 11.6A6 6 0 0 1 12 4.2a6 6 0 0 1 9.4 7.4Z"/></svg><b id="bpm">96</b> bpm<div class="t"><i id="redline"></i></div></div>
-    <div class="m"><label>stamina / energy</label><div class="t" id="fuel"><i id="energy"></i><i id="stamina"></i></div></div><div class="m" id="waterbox"><label>water</label><div class="t"><i id="water"></i></div></div></div>
-  <div id="gears"><div><div class="g">gear <span id="gear">5</span></div><div id="cogs"></div><div id="cadence"></div></div><div id="gauge" role="img" aria-label="gear choice"><span>too easy</span><div class="track"><i id="needle"></i></div><span>too hard</span></div></div>
-  <div id="br"><div id="gbox"><small id="gpk"></small><b id="gnow">1.0</b> g<div class="t"><i id="gbar"></i></div></div><div class="s"><span id="speed">0</span><small>km/h</small></div></div>
-  <div id="tags"></div><div id="wbar"><kbd>←</kbd><i id="wdot"></i><b id="wname"></b><span id="wdoing"></span><kbd>→</kbd><span id="wnext">next rider</span><small><kbd>V</kbd> camera <kbd>P</kbd> pause</small></div>
-  <div id="callout"><span id="note"></span><span id="noted"></span></div><div id="tip"></div><div id="msg" role="status"></div><div id="balance"><i></i></div>
-</div>
-<section id="menu" class="panel">
-  <h1>loam</h1>
-  <div class="o" id="lobby" hidden><span>race with friends</span><p id="lstate" role="status"></p><div id="invite"><input id="link" readonly aria-label="invite link"><button id="copy">copy link</button></div><ul id="people"></ul><div id="talkbox"><button id="mic">turn on microphone</button><small id="micnote" role="status"></small></div><button id="join" class="go">join race</button><button id="leave" class="alt">leave</button></div>
-  <div class="o"><span>race</span><div id="modes" class="opts"></div></div>
-  <div class="o"><span>course</span><div data-opt="course" id="courses"></div>
-    <div id="card"><svg id="cmap" aria-hidden="true"></svg><section><b id="cplace"></b><p id="cnote"></p><small id="cstats"></small></section></div></div>
-  <div class="o"><span>weather</span><div data-opt="weather"><button value="sun">sun</button><button value="dusk">golden hour</button><button value="overcast">overcast</button><button value="fog">fog</button><button value="rain">rain</button><button value="storm">storm</button><button value="changeable">changeable</button><button value="random">random</button></div></div>
-  <div class="pair">
-  <div class="o" id="lapbox"><span>laps</span><div data-opt="laps"><button value="1">1</button><button value="2">2</button><button value="3">3</button><button value="5">5</button></div></div>
-  <div class="o"><span>gears</span><div data-opt="gears"><button value="manual">manual (A / Z)</button><button value="auto">automatic</button></div></div>
-  <div class="o"><span>downhills</span><div data-opt="descents"><button value="help">brake for me</button><button value="bit">help me a bit</button><button value="free">on my own</button></div></div>
-  <div class="o"><span>brakes</span><div data-opt="brakes"><button value="one">both ↓</button><button value="two">front S, rear X</button></div></div>
-  <div class="o"><span>rivals</span><div data-opt="level"><button value="easy">easy</button><button value="normal">normal</button><button value="hard">hard</button></div></div>
-  </div>
-  <div class="row"><button id="go" class="go">start race</button><button id="friends" class="alt">race friends</button><button id="watch" class="alt">watch</button></div>
-  <div class="keys"><kbd>↑</kbd><span>pedal</span><kbd>← →</kbd><span>steer</span><kbd>A</kbd><span>harder gear</span><kbd>Z</kbd><span>easier gear</span><kbd>shift</kbd><span>sprint</span><kbd>space</kbd><span>jump</span><kbd>W</kbd><span>whip (hold in the air)</span><kbd id="kbrake">↓</kbd><span id="kbraket">brake</span><kbd class="feed">D</kbd><span class="feed">drink</span><kbd class="feed">C</kbd><span class="feed">eat</span><kbd>R</kbd><span>back to trail</span><kbd>V</kbd><span>camera</span><kbd>P</kbd><span>pause</span><kbd>M</kbd><span>mute</span><kbd>T</kbd><span>microphone</span></div>
-  <small id="version">version dev</small>
-</section>
-<section id="garage" class="panel"><div class="o" id="rider"><span>your rider</span><div><input id="rname" maxlength="14" placeholder="name" aria-label="rider name" autocomplete="off" spellcheck="false"><input id="rnum" type="number" min="1" max="99" aria-label="race number"></div><div id="swatches"></div></div><h3><b>your <i id="rigfor">XCO</i> bike</b> <span id="kg"></span></h3>
-  <div class="o"><div data-opt="bike" id="bikebox"><button value="hardtail">hardtail</button><button value="full">full suspension</button></div><p id="bikenote"></p></div>
-  <div class="o" id="suspbox"><span>rear suspension</span><div data-opt="susp"><button value="flex">flex pivot</button><button value="horst">Horst link</button><button value="vpp">VPP</button></div><p id="suspnote"></p></div>
-  <div class="o"><span>fork and shock</span><div data-opt="shock"><button value="kitty">Kitty</button><button value="socks">Socks</button></div><p id="shocknote"></p></div>
-  <div class="o" id="postbox"><span>seat post</span><div data-opt="post"><button value="dropper">dropper</button><button value="fixed">fixed</button></div><p id="postnote"></p></div>
-  <div class="o"><span class="barl">front tyre <b id="barFv"></b></span><div data-opt="front"><button value="slick">slick</button><button value="semi">semi-slick</button><button value="medium">medium</button><button value="knobby">knobby</button><button value="dry">dry</button><button value="mixed">mixed</button><button value="mud">mud</button></div><input class="bar" id="barF" type="range" min="17" max="35" step="1" aria-label="front tyre pressure"></div>
-  <div class="o"><span class="barl">rear tyre <b id="barRv"></b></span><div data-opt="rear"><button value="slick">slick</button><button value="semi">semi-slick</button><button value="medium">medium</button><button value="knobby">knobby</button><button value="dry">dry</button><button value="mixed">mixed</button><button value="mud">mud</button></div><input class="bar" id="barR" type="range" min="17" max="35" step="1" aria-label="rear tyre pressure"></div>
-  <div class="o"><div class="ends"><small>soft: more grip</small><small>hard: faster, fewer flats</small></div></div>
-  <dl><dt>pedalling</dt><dd><i id="s-pedal"></i></dd><dt>rolling speed</dt><dd><i id="s-speed"></i></dd><dt>climbing</dt><dd><i id="s-climb"></i></dd><dt>dry grip</dt><dd><i id="s-dry"></i></dd><dt>wet grip</dt><dd><i id="s-wet"></i></dd><dt>descending</dt><dd><i id="s-down"></i></dd><dt>rough ground</dt><dd><i id="s-rough"></i></dd><dt>puncture protection</dt><dd><i id="s-puncture"></i></dd></dl>
-</section>
-<section id="pause" class="panel"><div class="card"><h2 id="ptitle">paused</h2><div class="row"><button id="resume" class="go">resume</button><button id="restart" class="alt">restart</button><button id="quit" class="alt">quit to menu</button></div></div></section>
-<section id="nokeys" class="panel"><div class="card"><h2>you need a keyboard</h2><p>Loam is ridden with a keyboard, so open it on a computer to race. Here you can watch a race: tap the screen to pause.</p><div class="row"><button id="towatch" class="go">watch a race</button><button id="typed" class="alt">I have a keyboard</button></div></div></section>
-<div id="skip"><kbd>enter</kbd> results</div>
-<section id="done" class="panel"><div class="card"><div><h2 id="rtitle"></h2><p id="rtime" style="margin-top:8px;font-size:19px"></p></div><table><tbody id="rows"></tbody></table><p id="stats"></p><div class="row"><button id="again" class="go">race again</button><button id="tomenu" class="alt">menu</button></div></div></section>
-<script src="game.js"></script>
-</body>
+      #wnext,
+      [data-runs] #wbar > kbd:first-child {
+        display: none;
+      }
+      [data-runs] #wnext {
+        display: inline;
+      }
+      #wbar {
+        display: none;
+        position: absolute;
+        left: 50%;
+        bottom: 104px;
+        transform: translateX(-50%);
+        align-items: center;
+        gap: 12px;
+        padding: 9px 16px;
+        border-radius: 4px;
+        background: rgba(29, 44, 43, 0.85);
+        text-shadow: none;
+        font-size: 17px;
+        white-space: nowrap;
+      }
+      #wbar b {
+        font-size: 21px;
+        font-weight: 600;
+      }
+      #wdot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+      }
+      #wdoing {
+        min-width: 104px;
+        opacity: 0.85;
+      }
+      #wbar small {
+        font-size: 13px;
+        opacity: 0.75;
+      }
+      [data-watch] #wbar {
+        display: flex;
+      }
+      [data-watch] :is(#bl, #gears) {
+        display: none;
+      }
+      #balance {
+        position: absolute;
+        left: -55px;
+        top: -10px;
+        width: 110px;
+        height: 8px;
+        border-radius: 4px;
+        /* level in the middle, over at either end */
+        background:
+          linear-gradient(var(--cream), var(--cream)) center / 2px 100% no-repeat,
+          linear-gradient(90deg, var(--red) 11%, transparent 11% 89%, var(--red) 89%),
+          rgba(20, 34, 34, 0.55);
+        transition: opacity 0.2s;
+      }
+      #balance i {
+        position: absolute;
+        left: 50%;
+        top: 2px;
+        width: 52px;
+        height: 4px;
+        background: var(--cream);
+        transform-origin: left;
+      }
+      #balance b {
+        position: absolute;
+        left: 50%;
+        top: -3px;
+        width: 6px;
+        height: 14px;
+        margin-left: -3px;
+        border-radius: 3px;
+        background: var(--cream);
+        box-shadow: 0 0 0 1px rgba(20, 34, 34, 0.6);
+      }
+      /* front and back: the top end is over the bars */
+      #nose {
+        position: absolute;
+        left: 66px;
+        top: -46px;
+        width: 8px;
+        height: 80px;
+        border-radius: 4px;
+        opacity: 0;
+        background:
+          linear-gradient(var(--cream), var(--cream)) center / 100% 2px no-repeat,
+          linear-gradient(var(--red) 14%, transparent 14% 86%, var(--red) 86%),
+          rgba(20, 34, 34, 0.55);
+        transition: opacity 0.2s;
+      }
+      #nose i {
+        position: absolute;
+        left: 2px;
+        top: 50%;
+        width: 4px;
+        height: 37px;
+        background: var(--cream);
+        transform-origin: top;
+      }
+      #nose b {
+        position: absolute;
+        left: -3px;
+        top: 50%;
+        width: 14px;
+        height: 6px;
+        margin-top: -3px;
+        border-radius: 3px;
+        background: var(--cream);
+        box-shadow: 0 0 0 1px rgba(20, 34, 34, 0.6);
+      }
+      :is(#balance, #nose).low :is(i, b) {
+        background: var(--red);
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      [data-mode='menu'] #menu {
+        display: flex;
+      }
+      #menu {
+        inset: 0 auto 0 0;
+        width: min(470px, 100%);
+        background: rgba(29, 44, 43, 0.9);
+        padding: 28px 40px;
+        flex-direction: column;
+        justify-content: safe center;
+        gap: 16px;
+        overflow: auto;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .o #card {
+        flex-wrap: nowrap;
+        gap: 16px;
+        margin-top: 12px;
+        align-items: center;
+      }
+      #cmap {
+        width: 92px;
+        height: 92px;
+        flex: none;
+      }
+      #cmap path {
+        fill: none;
+        stroke: var(--cream);
+        stroke-width: 7;
+        stroke-linejoin: round;
+      }
+      #cmap circle {
+        fill: var(--red);
+      }
+      #card b {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      #menu #card p {
+        font-size: 14px;
+        line-height: 1.4;
+        margin: 3px 0 5px;
+        min-height: 4.2em;
+        opacity: 0.9;
+      }
+      #card small {
+        font-size: 13px;
+        opacity: 0.8;
+        font-variant-numeric: tabular-nums;
+      }
+      .pair {
+        display: flex;
+        gap: 16px 26px;
+        flex-wrap: wrap;
+      }
+      .pair .o button {
+        padding: 6px 10px;
+      }
+      h1 {
+        font-size: 72px;
+        font-weight: 600;
+        letter-spacing: -0.055em;
+        line-height: 0.85;
+      }
+      h2 {
+        font-size: 52px;
+        font-weight: 600;
+        letter-spacing: -0.04em;
+        line-height: 1;
+      }
+      #menu p {
+        font-size: 17px;
+        line-height: 1.45;
+        opacity: 0.9;
+        max-width: 36ch;
+      }
+      .o span {
+        display: block;
+        font-size: 15px;
+        opacity: 0.75;
+        margin-bottom: 6px;
+      }
+      .o div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .o button {
+        padding: 6px 12px;
+        border-radius: 4px;
+        background: rgba(255, 248, 234, 0.1);
+        font-size: 15px;
+      }
+      .o button:hover {
+        background: rgba(255, 248, 234, 0.2);
+      }
+      .o button[aria-pressed='true'] {
+        background: var(--cream);
+        color: var(--ink);
+      }
+      [data-mode='menu'] #garage {
+        display: flex;
+      }
+      #garage {
+        right: 24px;
+        bottom: 24px;
+        width: 360px;
+        max-height: calc(100vh - 48px);
+        overflow: auto;
+        flex-direction: column;
+        gap: 16px;
+        padding: 22px 24px;
+        border-radius: 6px;
+        background: rgba(29, 44, 43, 0.9);
+      }
+      h3 b,
+      h3 i {
+        font: inherit;
+      }
+      h3 {
+        font-size: 24px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+      #kg {
+        font-size: 17px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+      }
+      #bikenote,
+      #suspnote,
+      #postnote,
+      #shocknote {
+        font-size: 14px;
+        line-height: 1.35;
+        opacity: 0.85;
+        margin-top: 7px;
+      }
+      #bikenote {
+        min-height: 2.6em;
+      }
+      #suspnote {
+        min-height: 3.9em;
+      }
+      #garage .bar {
+        margin-top: 9px;
+      }
+      #garage p {
+        margin-top: 8px;
+        font-size: 13.5px;
+        line-height: 1.3;
+      }
+      #garage .o span {
+        margin-bottom: 7px;
+      }
+      #garage .o button {
+        padding: 6px 12px;
+      }
+      .o .barl {
+        display: flex;
+        justify-content: space-between;
+        opacity: 1;
+      }
+      .barl b {
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .bar {
+        display: block;
+        width: 100%;
+        accent-color: var(--red);
+        height: 20px;
+        margin: 8px 0 0;
+      }
+      #garage .ends {
+        margin-top: 2px;
+        flex-wrap: nowrap;
+      }
+      .o .ends {
+        justify-content: space-between;
+      }
+      .ends small {
+        font-size: 13px;
+        opacity: 0.75;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 3px 14px;
+        font-size: 14px;
+        align-items: center;
+      }
+      dd {
+        height: 7px;
+        border-radius: 4px;
+        background: rgba(255, 248, 234, 0.14);
+        overflow: hidden;
+      }
+      dd i {
+        display: block;
+        height: 100%;
+        background: var(--gold);
+        transform-origin: left;
+        transition: transform 0.2s;
+      }
+      @media (max-width: 860px) {
+        [data-mode='menu'] {
+          overflow: auto !important;
+        }
+        #menu,
+        #garage {
+          position: relative !important;
+          width: 100% !important;
+          right: auto;
+          bottom: auto;
+          max-height: none;
+          border-radius: 0;
+        }
+        #hud {
+          display: none;
+        }
+        [data-mode='race'] #hud {
+          display: block;
+        }
+      }
+      .go {
+        background: var(--red);
+        padding: 13px 30px;
+        font-size: 21px;
+        font-weight: 600;
+        border-radius: 4px;
+        align-self: flex-start;
+      }
+      .go:hover {
+        background: #e95f4c;
+      }
+      .alt {
+        padding: 13px 18px;
+        font-size: 17px;
+      }
+      .alt:hover {
+        text-decoration: underline;
+      }
+      #version {
+        font-size: 12px;
+        opacity: 0.55;
+      }
+      .keys {
+        display: grid;
+        grid-template-columns: auto 1fr auto 1fr auto 1fr;
+        gap: 6px 8px;
+        font-size: 13px;
+        align-items: center;
+      }
+      kbd {
+        font: inherit;
+        font-weight: 600;
+        background: rgba(255, 248, 234, 0.14);
+        border-radius: 3px;
+        padding: 2px 6px;
+        text-align: center;
+      }
+      #pause,
+      #offer,
+      #done {
+        inset: 0;
+        place-items: center;
+        background: rgba(29, 44, 43, 0.45);
+      }
+      [data-mode='pause'] #pause,
+      [data-mode='offer'] #offer,
+      [data-mode='done'] #done {
+        display: grid;
+      }
+      .card {
+        background: rgba(29, 44, 43, 0.95);
+        padding: 36px 42px;
+        border-radius: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        min-width: 400px;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 17px;
+        font-variant-numeric: tabular-nums;
+      }
+      td {
+        padding: 4px 12px 4px 0;
+      }
+      td:last-child {
+        text-align: right;
+        padding-right: 8px;
+      }
+      td i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 10px;
+      }
+      tr.me {
+        background: rgba(220, 74, 56, 0.55);
+        font-weight: 600;
+      }
+      td:first-child {
+        padding-left: 8px;
+        width: 36px;
+      }
+      #stats {
+        font-size: 14px;
+        opacity: 0.85;
+        max-width: 44ch;
+        line-height: 1.5;
+      }
+      @media (max-width: 1180px) {
+        #tr {
+          flex-direction: column-reverse;
+          align-items: flex-end;
+          gap: 8px;
+        }
+      }
+      @media (max-width: 1000px) {
+        #gears {
+          --cols: 62px 140px 62px;
+        }
+        #bl {
+          width: 210px;
+        }
+      }
+      @media (max-height: 840px) {
+        h1 {
+          font-size: 56px;
+        }
+        #menu {
+          gap: 16px;
+          padding: 16px 40px;
+        }
+      }
+      #menu .row {
+        position: sticky;
+        bottom: -17px;
+        z-index: 2;
+        background: #20302f;
+        margin: 0 -40px;
+        padding: 10px 40px 14px;
+      }
+      #callout.long {
+        white-space: normal;
+        width: 330px;
+        font-size: 18px;
+        line-height: 1.25;
+        align-items: center;
+      }
+      #callout.long #note {
+        flex: 1;
+      }
+      #skip {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 24px;
+        text-align: center;
+        font-size: 15px;
+        text-shadow: 0 1px 5px rgba(20, 34, 34, 0.7);
+        display: none;
+        pointer-events: none;
+      }
+      [data-mode='podium'] #skip {
+        display: block;
+      }
+      [data-mode='done'] #done {
+        background: none;
+        place-items: center end;
+        padding-right: 4vw;
+      }
+      @media (max-width: 860px) {
+        [data-mode='done'] #done {
+          place-items: end center;
+          padding: 0 0 16px;
+        }
+      }
+      #nokeys {
+        inset: 0;
+        place-items: center;
+        padding: 20px;
+        background: rgba(29, 44, 43, 0.8);
+        z-index: 6;
+      }
+      [data-touch][data-mode='menu'] #nokeys {
+        display: grid;
+      }
+      #nokeys .card {
+        min-width: 0;
+        max-width: 420px;
+        padding: 28px;
+      }
+      #nokeys h2 {
+        font-size: 36px;
+      }
+      #nokeys p {
+        font-size: 17px;
+        line-height: 1.45;
+      }
+      #nokeys .row {
+        flex-wrap: wrap;
+      }
+      #rider input,
+      #link {
+        font: inherit;
+        font-size: 15px;
+        color: var(--cream);
+        background: rgba(255, 248, 234, 0.1);
+        border: 0;
+        border-radius: 4px;
+        padding: 6px 10px;
+        min-width: 0;
+      }
+      #rider input::placeholder {
+        color: var(--cream);
+        opacity: 0.55;
+      }
+      #rider input:focus-visible,
+      #link:focus-visible {
+        outline: 2px solid var(--gold);
+      }
+      #rname {
+        flex: 1;
+      }
+      #rnum {
+        width: 70px;
+      }
+      #rider > div {
+        gap: 8px;
+      }
+      #rider #build {
+        margin-top: 10px;
+      }
+      #rider #swatches {
+        margin-top: 14px;
+        gap: 0;
+        flex-wrap: nowrap;
+        justify-content: space-between;
+        padding: 0 4px;
+      }
+      #garage p,
+      #menu p {
+        text-wrap: pretty;
+      }
+      #garage h3 {
+        margin-top: 4px;
+        margin-bottom: -4px;
+      }
+      #garage #swatches button {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 50%;
+        background: var(--c);
+        box-shadow: inset 0 0 0 1px rgba(255, 248, 234, 0.35);
+      }
+      #garage #swatches button[aria-pressed='true'] {
+        box-shadow:
+          0 0 0 2px #20302f,
+          0 0 0 4px var(--cream);
+      }
+      #lobby {
+        background: rgba(255, 248, 234, 0.08);
+        border-radius: 6px;
+        padding: 16px;
+        margin: 0 -16px;
+      }
+      #menu #lstate {
+        font-size: 15px;
+        max-width: none;
+      }
+      #lstate.bad {
+        color: #ffb3a4;
+        opacity: 1 !important;
+      }
+      #invite {
+        margin-top: 12px;
+        flex-wrap: nowrap !important;
+      }
+      #link {
+        flex: 1;
+      }
+      #people {
+        list-style: none;
+        padding: 0;
+        margin: 14px 0 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 14px;
+        font-size: 15px;
+      }
+      #people:empty {
+        display: none;
+      }
+      #people li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      #people i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        flex: none;
+      }
+      #people b {
+        font-weight: 600;
+        min-width: 20px;
+      }
+      #lobby .go,
+      #lobby .alt {
+        margin: 14px 8px 0 0;
+        font-size: 15px;
+        padding: 8px 14px;
+        background: rgba(255, 248, 234, 0.1);
+      }
+      #lobby .go {
+        background: var(--red);
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      [data-guest] #modes button,
+      [data-guest] [data-opt='course'] button,
+      [data-guest] [data-opt='weather'] button,
+      [data-guest] [data-opt='laps'] button,
+      [data-guest] [data-opt='level'] button {
+        cursor: default;
+        opacity: 0.45;
+      }
+      [data-guest] :is([data-opt], #modes) button[aria-pressed='true'] {
+        opacity: 1;
+      }
+      [data-online] #restart {
+        display: none;
+      }
+      #menu,
+      #garage {
+        scrollbar-color: rgba(255, 248, 234, 0.3) transparent;
+        scrollbar-width: thin;
+      }
+      #voice {
+        font-size: 14px;
+        margin-top: 6px;
+        opacity: 0.9;
+      }
+      #voice.live {
+        color: var(--gold);
+      }
+      #talkbox {
+        margin-top: 14px;
+        align-items: center;
+        flex-wrap: nowrap !important;
+        gap: 12px !important;
+      }
+      #talkbox small {
+        font-size: 13px;
+        line-height: 1.35;
+        opacity: 0.85;
+      }
+      #mic {
+        flex: none;
+      }
+      #people li.talk,
+      #tags .talk {
+        color: var(--gold);
+      }
+      #people li.talk i {
+        box-shadow: 0 0 0 3px rgba(239, 182, 72, 0.55);
+      }
+      #hud kbd,
+      #skip kbd {
+        display: inline-block;
+        min-width: 1.55em;
+        padding: 0.08em 0.4em 0.1em;
+        margin: 0 0.1em;
+        border-radius: 0.28em;
+        background: #fff8ea;
+        color: #1d2c2b;
+        font-weight: 600;
+        line-height: 1.3;
+        text-align: center;
+        text-shadow: none;
+        letter-spacing: 0;
+        box-shadow:
+          0 0.16em 0 #b9b09c,
+          0 0.2em 0.3em rgba(20, 34, 34, 0.45);
+      }
+      #callout:not(.alert) kbd,
+      #cadence.warn kbd {
+        background: #2f4140 !important;
+        color: #fff8ea !important;
+        box-shadow: 0 0.16em 0 #0f1a19 !important;
+      }
+      #sup kbd {
+        margin-bottom: 2px;
+      }
+      #cadence kbd {
+        line-height: 1.05;
+        padding: 0 0.35em;
+      }
+      #tags span {
+        position: absolute;
+        left: 0;
+        top: 0;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 1px 7px 2px;
+        border-radius: 3px;
+        background: rgba(29, 44, 43, 0.72);
+        border-bottom: 3px solid;
+        white-space: nowrap;
+        text-shadow: none;
+      }
+      #settings {
+        inset: 0;
+        place-items: center;
+        padding: 16px;
+        background: rgba(29, 44, 43, 0.6);
+        z-index: 8;
+      }
+      [data-settings] #settings {
+        display: grid;
+      }
+      #settings .card {
+        width: min(720px, 100%);
+        max-height: calc(100vh - 32px);
+        overflow: auto;
+        padding: 28px 36px;
+        min-width: 0;
+      }
+      #settings h2 {
+        font-size: 38px;
+      }
+      .sets {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 12px 20px;
+        align-items: center;
+        font-size: 16px;
+      }
+      .ticks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 26px;
+        font-size: 16px;
+      }
+      .ticks label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        cursor: pointer;
+      }
+      .ticks input {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--red);
+      }
+      .sub {
+        font-size: 14px;
+        opacity: 0.85;
+        margin-bottom: 10px;
+      }
+      #keynote {
+        min-height: 1.4em;
+        margin-top: 8px;
+        font-size: 15px;
+        color: var(--gold);
+      }
+      #keylist {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 6px;
+      }
+      #keylist button {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 4px;
+        background: rgba(255, 248, 234, 0.08);
+        font-size: 14px;
+        text-align: left;
+      }
+      #keylist button:hover {
+        background: rgba(255, 248, 234, 0.18);
+      }
+      .fold {
+        display: block;
+        text-align: left;
+        font-size: 15px;
+        line-height: 1.5;
+      }
+      .fold b {
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .fold small {
+        display: block;
+        font-size: 14px;
+        opacity: 0.8;
+      }
+      #tune {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #new {
+        background: rgba(255, 248, 234, 0.08);
+        border-radius: 6px;
+        padding: 14px 16px;
+        margin: 0 -16px;
+      }
+      #new .alt {
+        padding: 8px 14px;
+        margin-top: 10px;
+        background: rgba(255, 248, 234, 0.12);
+        border-radius: 4px;
+        font-size: 15px;
+      }
+      #menu .row {
+        gap: 4px;
+        flex-wrap: nowrap;
+      }
+      #menu .row button {
+        white-space: nowrap;
+      }
+      #menu .row .go {
+        padding-left: 22px;
+        padding-right: 22px;
+      }
+      #menu .row .alt {
+        padding: 13px 9px;
+      }
+      .fold,
+      .o .fold {
+        padding: 0;
+      }
+      button i {
+        font-style: normal;
+      }
+    </style>
+  </head>
+  <body data-mode="menu">
+    <canvas id="view"></canvas>
+    <div id="loading">building the course</div>
+    <div id="hud">
+      <div id="tl">
+        <div id="tv" hidden>
+          <div class="top">
+            <span id="tvclock"></span>
+            <span class="who"><span id="tvname"></span><b id="tvno"></b></span>
+          </div>
+          <div id="tvsplits"></div>
+        </div>
+        <div class="p"><span id="pos">1</span><span id="field">/8</span></div>
+        <div class="r"><span id="lapno"></span><span id="clock"></span></div>
+        <div id="gap"></div>
+        <div id="weather"></div>
+        <div id="voice" hidden></div>
+      </div>
+      <div id="board" aria-live="off"></div>
+      <div id="tr"><canvas id="profile"></canvas><canvas id="map"></canvas></div>
+      <div id="bl">
+        <div id="sup">
+          <div><kbd data-key="drink">D</kbd> <span id="bottles" style="display: flex; gap: 4px"></span></div>
+          <div><kbd data-key="eat">C</kbd> <span id="snacks" style="display: flex; gap: 4px"></span></div>
+        </div>
+        <div id="heart">
+          <svg id="hicon" viewBox="0 0 24 22" aria-hidden="true">
+            <path d="M12 21 2.6 11.6A6 6 0 0 1 12 4.2a6 6 0 0 1 9.4 7.4Z" /></svg
+          ><b id="bpm">96</b> bpm
+          <div class="t"><i id="redline"></i></div>
+        </div>
+        <div class="m">
+          <label>stamina / energy</label>
+          <div class="t" id="fuel"><i id="energy"></i><i id="stamina"></i></div>
+        </div>
+        <div class="m" id="waterbox">
+          <label>water</label>
+          <div class="t"><i id="water"></i></div>
+        </div>
+      </div>
+      <div id="gears">
+        <div>
+          <div class="g">gear <span id="gear">5</span></div>
+          <div id="cogs"></div>
+          <div id="cadence"></div>
+        </div>
+        <div id="gauge" role="img" aria-label="gear choice">
+          <span>too easy</span>
+          <div class="track"><i id="needle"></i></div>
+          <span>too hard</span>
+        </div>
+      </div>
+      <div id="br">
+        <div id="gbox">
+          <small id="gpk"></small><b id="gnow">1.0</b> g
+          <div class="t"><i id="gbar"></i></div>
+        </div>
+        <div class="s"><span id="speed">0</span><small>km/h</small></div>
+      </div>
+      <div id="tags"></div>
+      <div id="wbar">
+        <kbd>←</kbd><i id="wdot"></i><b id="wname"></b><span id="wdoing"></span><kbd>→</kbd
+        ><span id="wnext">next rider</span
+        ><small><kbd data-key="camera">V</kbd> camera <kbd data-key="pause">P</kbd> pause</small>
+      </div>
+      <div id="callout"><span id="note"></span><span id="noted"></span></div>
+      <div id="tip"></div>
+      <div id="msg" role="status"></div>
+      <div id="balance"><i></i><b></b></div>
+      <div id="nose"><i></i><b></b></div>
+    </div>
+    <section id="menu" class="panel">
+      <h1>loam</h1>
+      <p id="slow" class="sub" role="status" hidden>
+        Your browser isn’t using the graphics card, so the game will be slow. Turn on “hardware acceleration” in its
+        settings and restart it.
+      </p>
+      <div id="new" hidden>
+        <p>New here? A two-minute lap shows you every obstacle and key.</p>
+        <button id="learn" class="alt">ride the practice lap</button>
+      </div>
+      <div class="o" id="lobby" hidden>
+        <span>race with friends</span>
+        <p id="lstate" role="status"></p>
+        <div id="invite"><input id="link" readonly aria-label="invite link" /><button id="copy">copy link</button></div>
+        <ul id="people"></ul>
+        <div id="talkbox"><button id="mic">turn on microphone</button><small id="micnote" role="status"></small></div>
+        <button id="join" class="go">join race</button><button id="leave" class="alt">leave</button>
+      </div>
+      <div class="o">
+        <span>race</span>
+        <div id="modes" class="opts"></div>
+      </div>
+      <div class="o">
+        <span>course</span>
+        <div data-opt="course" id="courses"></div>
+        <div id="card">
+          <svg id="cmap" aria-hidden="true"></svg>
+          <section>
+            <b id="cplace"></b>
+            <p id="cnote"></p>
+            <small id="cstats"></small>
+          </section>
+        </div>
+      </div>
+      <div class="pair">
+        <div class="o" id="lapbox">
+          <span>laps</span>
+          <div data-opt="laps">
+            <button value="1">1</button><button value="2">2</button><button value="3">3</button
+            ><button value="5">5</button>
+          </div>
+        </div>
+        <div class="o">
+          <span>rivals</span>
+          <div data-opt="level">
+            <button value="easy">easy</button><button value="normal">normal</button><button value="tough">tough</button
+            ><button value="hard">hard</button>
+          </div>
+        </div>
+      </div>
+      <button id="moreb" class="fold" aria-controls="more"><b></b> <small id="moresum"></small></button>
+      <div id="more" class="pair">
+        <div class="o">
+          <span>weather</span>
+          <div data-opt="weather">
+            <button value="sun">sun</button><button value="dusk">golden hour</button
+            ><button value="overcast">overcast</button><button value="fog">fog</button><button value="rain">rain</button
+            ><button value="storm">storm</button><button value="snow">snow</button><button value="ice">icy</button
+            ><button value="changeable">changeable</button><button value="random">random</button>
+          </div>
+        </div>
+        <div class="o">
+          <span>gears</span>
+          <div data-opt="gears">
+            <button value="manual">manual (<i data-key="harder">A</i> / <i data-key="easier">Z</i>)</button
+            ><button value="auto">automatic</button>
+          </div>
+        </div>
+        <div class="o">
+          <span>downhills</span>
+          <div data-opt="descents">
+            <button value="help">brake for me</button><button value="bit">help me a bit</button
+            ><button value="free">on my own</button>
+          </div>
+        </div>
+        <div class="o">
+          <span>brakes</span>
+          <div data-opt="brakes">
+            <button value="one">both <i data-key="brake">↓</i></button
+            ><button value="two">front <i data-key="brakeF">S</i>, rear <i data-key="brakeR">X</i></button>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <button id="go" class="go">start race</button><button id="friends" class="alt">race friends</button
+        ><button id="watch" class="alt">watch</button><button id="mset" class="alt">settings</button>
+      </div>
+      <div class="keys">
+        <kbd data-key="+pedal"></kbd><span>pedal</span><kbd data-key="left right"></kbd><span>steer</span
+        ><kbd data-key="harder"></kbd><span>harder gear</span><kbd data-key="easier"></kbd><span>easier gear</span
+        ><kbd data-key="+sprint"></kbd><span>sprint</span><kbd data-key="hop"></kbd><span>jump</span
+        ><kbd data-key="whip"></kbd><span>whip (hold in the air)</span><kbd id="kbrake">↓</kbd
+        ><span id="kbraket">brake</span><kbd class="feed" data-key="drink"></kbd><span class="feed">drink</span
+        ><kbd class="feed" data-key="eat"></kbd><span class="feed">eat</span><kbd data-key="reset"></kbd
+        ><span>back to trail</span><kbd data-key="restart"></kbd><span>restart</span><kbd data-key="camera"></kbd
+        ><span>camera</span><kbd data-key="pause"></kbd><span>pause</span><kbd data-key="mute"></kbd><span>mute</span
+        ><kbd data-key="mic"></kbd><span>microphone</span>
+      </div>
+      <small id="version">version dev</small>
+    </section>
+    <section id="garage" class="panel">
+      <div class="o" id="rider">
+        <span>your rider</span>
+        <div>
+          <input
+            id="rname"
+            maxlength="14"
+            placeholder="name"
+            aria-label="rider name"
+            autocomplete="off"
+            spellcheck="false"
+          /><input id="rnum" type="number" min="1" max="99" aria-label="race number" />
+        </div>
+        <div id="build" role="group" aria-label="rider">
+          <button value="man">man</button><button value="woman">woman</button>
+        </div>
+        <div id="swatches"></div>
+      </div>
+      <h3>
+        <b>your <i id="rigfor">XCO</i> bike</b> <span id="kg"></span>
+      </h3>
+      <button id="tuneb" class="fold" aria-controls="tune"><b></b> <small id="tunesum"></small></button>
+      <div id="tune">
+        <div class="o">
+          <div data-opt="bike" id="bikebox">
+            <button value="hardtail">hardtail</button><button value="full">full suspension</button>
+          </div>
+          <p id="bikenote"></p>
+        </div>
+        <div class="o" id="suspbox">
+          <span>rear suspension</span>
+          <div data-opt="susp">
+            <button value="flex">flex pivot</button><button value="horst">Horst link</button
+            ><button value="vpp">VPP</button>
+          </div>
+          <p id="suspnote"></p>
+        </div>
+        <div class="o">
+          <span>fork and shock</span>
+          <div data-opt="shock"><button value="kitty">Kitty</button><button value="socks">Socks</button></div>
+          <p id="shocknote"></p>
+        </div>
+        <div class="o">
+          <span class="barl">fork sag <b id="sagFv"></b></span>
+          <input class="bar" id="sagF" type="range" min="10" max="40" step="1" aria-label="fork sag" />
+          <div class="ends"><small>firm: quick to pedal</small><small>soft: more grip</small></div>
+        </div>
+        <div class="o" id="sagRbox">
+          <span class="barl">shock sag <b id="sagRv"></b></span>
+          <input class="bar" id="sagR" type="range" min="10" max="40" step="1" aria-label="shock sag" />
+          <div class="ends"><small>firm: quick to pedal</small><small>soft: more grip</small></div>
+        </div>
+        <div class="o" id="postbox">
+          <span>seat post</span>
+          <div data-opt="post"><button value="dropper">dropper</button><button value="fixed">fixed</button></div>
+          <p id="postnote"></p>
+        </div>
+        <div class="o">
+          <span class="barl">front tyre <b id="barFv"></b></span>
+          <div data-opt="front">
+            <button value="slick">slick</button><button value="semi">semi-slick</button
+            ><button value="medium">medium</button><button value="knobby">knobby</button><button value="dry">dry</button
+            ><button value="mixed">mixed</button><button value="mud">mud</button>
+          </div>
+          <input class="bar" id="barF" type="range" min="17" max="35" step="1" aria-label="front tyre pressure" />
+          <div class="ends"><small>soft: more grip</small><small>hard: faster, fewer flats</small></div>
+        </div>
+        <div class="o">
+          <span class="barl">rear tyre <b id="barRv"></b></span>
+          <div data-opt="rear">
+            <button value="slick">slick</button><button value="semi">semi-slick</button
+            ><button value="medium">medium</button><button value="knobby">knobby</button><button value="dry">dry</button
+            ><button value="mixed">mixed</button><button value="mud">mud</button>
+          </div>
+          <input class="bar" id="barR" type="range" min="17" max="35" step="1" aria-label="rear tyre pressure" />
+          <div class="ends"><small>soft: more grip</small><small>hard: faster, fewer flats</small></div>
+        </div>
+        <dl>
+          <dt>pedalling</dt>
+          <dd><i id="s-pedal"></i></dd>
+          <dt>rolling speed</dt>
+          <dd><i id="s-speed"></i></dd>
+          <dt>climbing</dt>
+          <dd><i id="s-climb"></i></dd>
+          <dt>dry grip</dt>
+          <dd><i id="s-dry"></i></dd>
+          <dt>wet grip</dt>
+          <dd><i id="s-wet"></i></dd>
+          <dt>descending</dt>
+          <dd><i id="s-down"></i></dd>
+          <dt>rough ground</dt>
+          <dd><i id="s-rough"></i></dd>
+          <dt>puncture protection</dt>
+          <dd><i id="s-puncture"></i></dd>
+        </dl>
+      </div>
+    </section>
+    <section id="pause" class="panel">
+      <div class="card">
+        <h2 id="ptitle">paused</h2>
+        <div class="row">
+          <button id="resume" class="go">resume</button><button id="restart" class="alt">restart</button
+          ><button id="pset" class="alt">settings</button><button id="quit" class="alt">quit to menu</button>
+        </div>
+      </div>
+    </section>
+    <section id="offer" class="panel" role="dialog" aria-label="braking help">
+      <div class="card">
+        <h2>falling a lot?</h2>
+        <p class="sub">The bike can brake for you when you are too fast for what is ahead.</p>
+        <div class="row">
+          <button id="helpme" class="go" value="bit">help me a bit [Y]</button
+          ><button class="alt" value="help">brake for me</button><button class="alt" value="">no thanks [N]</button>
+        </div>
+      </div>
+    </section>
+    <section id="settings" class="panel" role="dialog" aria-label="settings">
+      <div class="card">
+        <h2>settings</h2>
+        <div class="sets">
+          <label for="v-all">volume</label
+          ><input id="v-all" class="bar" type="range" min="0" max="100" step="5" /><label for="v-crowd">crowd</label
+          ><input id="v-crowd" class="bar" type="range" min="0" max="100" step="5" /><label for="v-voices"
+            >friends’ voices</label
+          ><input id="v-voices" class="bar" type="range" min="0" max="100" step="5" />
+        </div>
+        <div class="ticks">
+          <label><input id="c-shake" type="checkbox" /> camera shake</label
+          ><label><input id="c-blur" type="checkbox" /> motion blur</label
+          ><label><input id="c-buzz" type="checkbox" /> gamepad rumble</label>
+        </div>
+        <div>
+          <p class="sub">Keys: click one to change it. A gamepad works as soon as you press a button on it.</p>
+          <div id="keylist"></div>
+          <p id="keynote" role="status"></p>
+        </div>
+        <p id="card3d" class="sub"></p>
+        <div class="row">
+          <button id="setclose" class="go">done</button><button id="keysusual" class="alt">usual keys</button>
+        </div>
+      </div>
+    </section>
+    <section id="nokeys" class="panel">
+      <div class="card">
+        <h2>you need a keyboard</h2>
+        <p>
+          Loam is ridden with a keyboard or a gamepad. Connect one, or open the game on a computer. Here you can watch a
+          race: tap the screen to pause.
+        </p>
+        <div class="row">
+          <button id="towatch" class="go">watch a race</button><button id="typed" class="alt">I have a keyboard</button>
+        </div>
+      </div>
+    </section>
+    <div id="skip"><kbd>enter</kbd> results</div>
+    <section id="done" class="panel">
+      <div class="card">
+        <div>
+          <h2 id="rtitle"></h2>
+          <p id="rtime" style="margin-top: 8px; font-size: 19px"></p>
+        </div>
+        <table>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="stats"></p>
+        <div class="row">
+          <button id="again" class="go">race again</button><button id="tomenu" class="alt">menu</button>
+        </div>
+      </div>
+    </section>
+    <script src="game.js"></script>
+  </body>
 </html>
