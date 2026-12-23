@@ -13,6 +13,7 @@ const box = (w, h, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, h, d).transl
 const merge = (parts) => mergeGeometries(parts.map((g) => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; }));
 const STEP = [{ x: 0, h: 1.05, c: '#efb648' }, { x: -1.62, h: .72, c: '#c3cbd0' }, { x: 1.62, h: .5, c: '#c98a55' }]; // seen from the front: second on the left, third on the right
 // what happens when, in seconds
+const ROOM = { w: 5.6, h: 4.6 }; // metres that have to be in the picture: three steps and raised arms
 export const SHOW = { lift: 4.2,  hop: [1.6, .95, .3], enter: 1.3, give: 3, taken: 3.5, lower: 5, set: 5.45, bottles: 5.75, shake: 6.1, pop: 7, dry: 10.6, card: 11 };
 const between = (t, a, b) => smooth(clamp((t - a) / (b - a), 0, 1)), PAST = 4; // metres past the finish arch
 
@@ -124,10 +125,12 @@ export class Podium {
       if (t < dt * 1.5 || !i) for (const n in q) fig.p[n].copy(q[n]); fig.ease(dt); fig.draw(i ? 0 : -.3 * up); });
     this._bits(dt); if (t + dt >= SHOW.lift) { this.guide.g.visible = true; this.cup.visible = true; this.bottles.forEach((b) => { if (b) b.visible = true; }); }
   }
-  camera(cam, card) {
+  /** `free`: the part of the picture the results card leaves open, as { x, y, w, h } in shares of the screen (x, y: its middle), or null while there is no card */
+  camera(cam, free) {
     if (this.t < 0) { const t = this.t + SHOW.lift, wide = Math.max(1, 1.5 / cam.aspect); cam.position.copy(this.root.localToWorld(V(-1.5 + t * .35, 1.15 + t * .05, 3.1 + (5.6 - t * .2) * wide))); cam.lookAt(this.root.localToWorld(V(0, 1.55, 3.1))); cam.updateMatrixWorld(); return; }
-    const t = this.t, H = SHOW, near = between(t, H.enter, H.give + .4) * (1 - between(t, H.lower, H.shake)), wide = Math.max(1, 1.5 / cam.aspect); this.aside = lerp(this.aside || 0, card ? 1 : 0, .05);
-    const p = V(Math.sin(t * .22) * 1.7 - .5, 2.35 + .25 * Math.sin(t * .3), lerp(9.6, 7.2, near) * wide + this.aside * 1.4), l = V(this.aside * (cam.aspect > 1.2 ? 1.9 : 0), lerp(1.75, 2.05, near), 0); cam.position.copy(this.root.localToWorld(p)); cam.lookAt(this.root.localToWorld(l)); cam.updateMatrixWorld();
+    const t = this.t, H = SHOW, near = between(t, H.enter, H.give + .4) * (1 - between(t, H.lower, H.shake)), wide = Math.max(1, 1.5 / cam.aspect); this.aside = lerp(this.aside || 0, free ? 1 : 0, .05); if (free) this.free = free;
+    const a = this.aside, f = this.free || { x: .5, y: .5, w: 1, h: 1 }, T = Math.tan(cam.fov * Math.PI / 360), far = Math.max(ROOM.w / (2 * T * cam.aspect * f.w), ROOM.h / (2 * T * f.h)); // far enough back for all three to fit beside the card
+    const p = V(Math.sin(t * .22) * 1.7 - .5, 2.35 + .25 * Math.sin(t * .3), lerp(lerp(9.6, 7.2, near) * wide, Math.max(9.6, far), a)), l = V(0, lerp(1.75, 2.05, near), 0); cam.position.copy(this.root.localToWorld(p)); cam.lookAt(this.root.localToWorld(l)); cam.updateMatrixWorld(); cam.setViewOffset(1, 1, (.5 - f.x) * a, (.5 - f.y) * a, 1, 1);
   }
 }
 const tmp = V(0, 0, 0);

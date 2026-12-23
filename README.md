@@ -2,7 +2,7 @@
 
 A realistic mountain bike racing simulation in the browser, in three modes (cross-country, 4-cross and downhill): gears, stamina, weather, punctures and courses modelled on real World Cup venues.
 
-**Play it: https://verbalius.github.io/mtb-race/** (needs a keyboard)
+**Play it: https://verbalius.github.io/mtb-race/** (needs a keyboard; a phone can only watch races)
 
 Or download `index.html` and open it. No server or internet needed.
 
@@ -101,6 +101,7 @@ Pick "practice" as the course for a short lap (0.8 km, about two minutes) with e
 - Riding close behind someone saves up to 30% of the air resistance.
 - Geometry: the bikes use the published size L (S4) numbers of the Specialized Epic 8 in its low setting: 65.9° head angle, 475 mm reach, 610 mm stack, 435 mm chainstays, 1210 mm wheelbase, 120 mm travel.
 - Seat post: the dropper lowers the saddle by itself on descents and adds 0.55 kg. The fixed post is lighter, but fast descents get very nervous.
+- Best times are kept apart for each downhill help level and for dry, wet and changeable weather. Times from before that show as "earlier best" until you set a new one.
 - The minimap line is orange to red for climbs, blue for descents.
 
 ## Working on it
@@ -112,6 +113,8 @@ Pick "practice" as the course for a short lap (0.8 km, about two minutes) with e
 
 - `src/track.js`: course layout, features, terrain (courses themselves are in `src/courses.js`)
 - `src/ragdoll.js`: the loose body in a fall
+- `src/smooth.js`: even motion on fast screens, by drawing between two simulation steps
+- `src/bests.js`: where best times are kept
 - `src/parts.js`, `src/people.js`: bike parts; faces, hair and caps
 - `src/recorded.js`, `src/sounds/`: real recordings, with their sources in `src/sounds/README.md`
 - `src/samples.js`: sounds worked out in code

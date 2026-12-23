@@ -267,9 +267,8 @@ export class Rider {
   }
   /** Balance is lost to mistakes, each judged on how bad it was: a slide, a grabbed front brake, a crooked or flat landing, a big rock taken square on. Rough ground by itself costs none, however long it goes on: it shakes the bike and slows it down. A downhill bike and an armoured rider shrug off nearly half. */
   unsettle(n) { if (this.grace <= 0) this.balance -= n * (this.action ? 1.7 : 1) * this.setup.nerve; }
-  /** Put the rider back on the trail (R key, or straying too far) */
+  /** Put the rider back on the trail (R key, or straying too far). A tyre that is losing air keeps losing it. */
   reset() {
-    this.leak = null;
     if (this.evac) return;
     const p = this.t.at(this.s); this.x = p.x; this.z = p.z; this.yaw = p.th; this.v = this.vl = this.vy = this.w = this.slipF = this.tilt = 0; this.sliding = ''; this.airT = 0; settle(this); this.pitch = Math.atan(clamp(this._slope(Math.sin(p.th), Math.cos(p.th)), -.8, .8));
     this.y = this.gPrev = this.t.ground(p.x, p.z, this.s); this.balance = 100; this.grace = 1.5;

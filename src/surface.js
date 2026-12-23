@@ -123,17 +123,20 @@ export function rough(tex, { scale = .5, bump = 1, moss = 0, side = THREE.FrontS
     rough: 'roughnessFactor = mix(roughnessFactor, .32, uWet * .85);', normal: `vec3 bent = triBump(tMap, vW, rn, ${scale.toFixed(3)}, ${bump.toFixed(2)}); bent = normalize(bent + (triBump(tMap, vW, rn, ${(scale * 3.1).toFixed(3)}, ${(bump * .6).toFixed(2)}) - rn)); ${TURN}`,
   });
 }
+/** the high camera also sees through branches over this many points of the trail ahead of the rider */
+export const AHEAD = 6;
 /** leaves, needles and grass on cards. `sway` is how far the wind may move a corner. fade: the thing between camera and rider dissolves */
-export function plants(fade) {
+export function plants(fade, path, open) {
   const m = new THREE.MeshStandardMaterial({ map: foliage(), vertexColors: true, roughness: .82, alphaTest: .42, alphaToCoverage: true, side: THREE.DoubleSide });
   return hook(m, 'plants' + !!fade, {
-    uniforms: { uFade: fade || { value: new THREE.Vector3(0, 0, 1e4) }, uSun: AIR.sun, uLight: AIR.light }, vertHead: 'attribute float sway; varying vec3 vFadeP;',
+    uniforms: { uFade: fade || { value: new THREE.Vector3(0, 0, 1e4) }, ...(fade ? { uPath: path, uOpen: open } : {}), uSun: AIR.sun, uLight: AIR.light }, vertHead: 'attribute float sway; varying vec3 vFadeP;',
     vert: `{ float g = sin(transformed.x * .13 + transformed.z * .09 + uTime * .9) * .5 + .5, f = sin(uTime * 2.7 + transformed.x * 1.7 + transformed.z * 1.3), q = sin(uTime * 5.3 + transformed.z * 3.1 + transformed.y * 2.); transformed += vec3(.8, -.12, .5) * sway * uWind * (g * .55 + f * .3 + q * .12); }\nvFadeP = (modelViewMatrix * vec4(transformed, 1.)).xyz;`,
-    head: 'varying vec3 vFadeP; uniform vec3 uFade, uSun, uLight;',
+    head: `varying vec3 vFadeP; uniform vec3 uFade, uSun, uLight;${fade ? ` uniform vec3 uPath[${AHEAD}]; uniform float uOpen;` : ''}`,
     color: 'diffuseColor.rgb *= 1. - .22 * uWet; { vec2 px = vMapUv * vec2(2048., 1024.); float mip = max(0., .5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))))); diffuseColor.a *= 1. + mip * .16; }', // thin leaves would vanish in the distance
     rough: 'roughnessFactor = mix(.82, .5, uWet);',
     normal: 'normal = normalize(vNormal + .55 * (viewMatrix * vec4(uSun, 0.)).xyz);', // light comes through leaves, so their far side is never flat dark
-    end: fade ? `float ahead = uFade.z - vFadeP.z; if (ahead < 1.) { float r = length(vFadeP.xy / -vFadeP.z - uFade.xy / -uFade.z) * -uFade.z, keep = max(smoothstep(1.2, 2.6, r), smoothstep(.72, .95, vFadeP.z / uFade.z)) * smoothstep(.5, 1.6, -vFadeP.z); vec2 q = mod(floor(gl_FragCoord.xy), 4.); if (keep <= mod(q.x * 5. + q.y * 9. + floor(q.y * .5) * 2., 16.) / 16. + .03) discard; }` : '',
+    end: fade ? `if (uOpen > 0.) { float keep = 1.; for (int i = 0; i < ${AHEAD}; i++) { vec3 p = uPath[i]; if (p.z > -1.) continue; float r = length(vFadeP.xy / -vFadeP.z - p.xy / -p.z) * -p.z; keep = min(keep, max(smoothstep(2.4, 4.2, r), smoothstep(.8, .97, vFadeP.z / p.z))); } vec2 q = mod(floor(gl_FragCoord.xy), 4.); if (keep <= mod(q.x * 5. + q.y * 9. + floor(q.y * .5) * 2., 16.) / 16. + .03) discard; }
+      float ahead = uFade.z - vFadeP.z; if (ahead < 1.) { float r = length(vFadeP.xy / -vFadeP.z - uFade.xy / -uFade.z) * -uFade.z, keep = max(smoothstep(1.2, 2.6, r), smoothstep(.72, .95, vFadeP.z / uFade.z)) * smoothstep(.5, 1.6, -vFadeP.z); vec2 q = mod(floor(gl_FragCoord.xy), 4.); if (keep <= mod(q.x * 5. + q.y * 9. + floor(q.y * .5) * 2., 16.) / 16. + .03) discard; }` : '',
   });
 }
 /** painted wood, plastic, cloth, metal: anything plain. `kit` guesses gloss from the paint: black is rubber or carbon, bare grey is metal, colours are lacquer */

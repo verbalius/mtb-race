@@ -15,6 +15,8 @@ import { Rider, Rival, autopilot, DT, contact, rub, celebrate, shelter } from '.
 import { Sound } from './audio.js';
 import { Lens } from './lens.js';
 import { store } from './store.js';
+import { bestOf } from './bests.js';
+import { Smooth } from './smooth.js';
 import { Hud, fmt } from './hud.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,7 +48,7 @@ const SKILL = { easy: [.62, .84], normal: [.74, .98], hard: [.95, 1.18] }, PUNCH
 let watching = false, focus = 0; // spectating: which rival is followed
 const ORANGE = '#f07a1e', FORKS = [ORANGE, RED, '#e8e3d5', ORANGE, '#2b3134', RED, '#e8e3d5']; // fork leg colours down the field
 // after the race: the prize giving on the start straight. While it is on, everything that follows a rider follows the podium instead.
-let stage = null, star = null, top3 = []; const endStage = () => { stage?.dispose(); stage = star = null; grounded(); };
+let stage = null, star = null, top3 = []; const endStage = () => { cam.clearViewOffset(); stage?.dispose(); stage = star = null; grounded(); };
 /** helicopters in the air, one for each rider who has to be fetched */
 const lifts = new Map(), DNF = 9999, grounded = () => { for (const h of lifts.values()) h.dispose(); lifts.clear(); };
 /** the practice course is ridden alone, unless friends are in or it is only being watched */
@@ -97,9 +99,11 @@ const save = () => store.set('loam.opts', JSON.stringify({ ...stowRig(opts), ...
 function menu() { mode = 'menu'; watching = false; ended = false; grid = lineup([typed()]); my = 0; delete document.body.dataset.watch; courseCard(); auto = false; document.body.dataset.mode = 'menu'; setup(true); weather.start(opts.weather === 'changeable' || opts.weather === 'random' ? 'sun' : opts.weather); }
 function start(watch = false, online = null) {
   grounded(); document.activeElement?.blur?.(); if (!online) { grid = lineup([typed()]); my = 0; } ended = false; tableT = 0; watching = watch === true; if (watching) document.body.dataset.watch = ''; else delete document.body.dataset.watch; sound.start(); sound.hush(); save(); setup(false); weather.start(online?.sky || opts.weather); mode = online ? 'wait' : 'count'; count = 3.6; raceT = falls = 0; rung = new Set(); tv = null; document.body.dataset.mode = 'race'; hud.say(online ? 'waiting for everyone' : 'ready', true, online ? 20 : 1); for (const k in inp) inp[k] = false; }
-function pause(on = mode === 'race') { if (net?.on) { if (mode === 'race' || mode === 'count' || mode === 'wait') document.body.dataset.mode = on && document.body.dataset.mode === 'race' ? 'pause' : 'race'; return; } // nobody can stop a race with friends in it
-  if (on && mode === 'race') { mode = 'pause'; document.body.dataset.mode = 'pause'; } else if (!on && mode === 'pause') { mode = 'race'; document.body.dataset.mode = 'race'; } }
-const bestKey = () => `loam.best3.${opts.course === 'loam' ? '' : opts.course + '.'}${laps()}`;
+/** the race or its countdown is running; a pause goes back to whichever it was */
+const live = () => mode === 'race' || mode === 'count'; let pausedIn = 'race';
+function pause(on = live()) { if (net?.on) { if (mode === 'race' || mode === 'count' || mode === 'wait') document.body.dataset.mode = on && document.body.dataset.mode === 'race' ? 'pause' : 'race'; return; } // nobody can stop a race with friends in it
+  if (on && live()) { pausedIn = mode; mode = 'pause'; document.body.dataset.mode = 'pause'; } else if (!on && mode === 'pause') { mode = pausedIn; document.body.dataset.mode = 'race'; } }
+const bests = () => bestOf({ ...opts, laps: laps() }, mode === 'menu' ? null : weather.kind);
 /** the end of a watched race: everyone home, or half a minute after the winner */
 function results() {
   mode = 'done'; finishT = 9; const L = track.goal(laps()), T = raceT, rows = order().map((r) => ({ r, name: r.name, color: r.color, t: r.finishTime ?? T + (L - r.dist) / Math.max(3, r.dist / T) })); top3 = rows.slice(0, 3).map((q) => q.r);
@@ -121,10 +125,10 @@ function closeRace(list) {
 }
 function finish() {
   $('again').textContent = net?.on ? 'back to lobby' : solo() ? 'ride again' : 'race again'; $('again').disabled = !!net?.on; tableT = 0;
-  mode = 'done'; finishT = 0; me.total = me.time; const place = clocks.length ? 1 + clocks.filter((c) => c.t < me.total).length : order().indexOf(me) + 1, key = bestKey(), old = +store.get(key) || Infinity, pb = me.total < old; if (pb) store.set(key, me.total);
+  mode = 'done'; finishT = 0; me.total = me.time; const place = clocks.length ? 1 + clocks.filter((c) => c.t < me.total).length : order().indexOf(me) + 1, { key, label } = bests(), old = +store.get(key) || Infinity, pb = me.total < old; if (pb) store.set(key, me.total);
   const rows = standings(!net?.on); top3 = rows.slice(0, 3).map((q) => q.r);
   hud.say(solo() ? 'practice done' : nth(place), true, 2.5);
-  $('rtitle').textContent = solo() ? 'practice done' : nth(place) + ' place'; $('rtime').textContent = fmt(me.total) + (pb ? ' · personal best' : ` · best ${fmt(old)}`); $('rows').innerHTML = table(rows);
+  $('rtitle').textContent = solo() ? 'practice done' : nth(place) + ' place'; $('rtime').textContent = fmt(me.total) + (pb ? ' · personal best' : ` · best ${fmt(old)}`) + ` (${label})`; $('rows').innerHTML = table(rows);
   $('stats').textContent = `${track.run ? '' : `fastest lap ${fmt(Math.min(...me.lapTimes))} · `}${me.crashes} ${me.crashes === 1 ? 'crash' : 'crashes'} · ${me.punctures} ${me.punctures === 1 ? 'puncture' : 'punctures'}${me.chains ? ` · ${me.chains} snapped ${me.chains === 1 ? 'chain' : 'chains'}` : ''} · longest air ${me.bestAir.toFixed(1)} s`;
 }
 
@@ -156,20 +160,20 @@ addEventListener('keydown', (e) => {
     if (e.code.startsWith('Arrow') || e.code === 'Space') { e.preventDefault(); return; }
   } else if (held(e.code)) { if (racing) { inp[held(e.code)] = true; e.preventDefault(); } return; } if (e.code === 'Space' && racing) e.preventDefault(); if (e.repeat) return;
   if (racing && !watching) { if (e.code === 'KeyA') me.shift(1); if (e.code === 'KeyZ') me.shift(-1); if (e.code === 'KeyD' && mode === 'race') me.drink(); if (e.code === 'Space' && mode === 'race') me.hop(); if (e.code === 'KeyF' && mode === 'race' && solo()) me.cut(me.punctures % 2 ? 'rear' : 'front'); if (e.code === 'KeyC' && mode === 'race') me.eat(); if (e.code === 'KeyR' && mode === 'race' && me.state === 'ride') { me.reset(); hud.say('back on the trail'); } if (e.code === 'KeyV') { playerCam = (playerCam + 1) % 4; store.set('loam.cam', playerCam); hud.say(['chase camera', 'high camera', 'close camera', "rider's view"][playerCam], false, 1.2); } }
-  if (e.code === 'KeyT' && net.on) net.voice.toggle(); if (e.code === 'KeyM') hud.say(sound.mute() ? 'sound off' : 'sound on'); if (e.code === 'Escape' || e.code === 'KeyP') pause(mode === 'race');
+  if (e.code === 'KeyT' && net.on) net.voice.toggle(); if (e.code === 'KeyM') hud.say(sound.mute() ? 'sound off' : 'sound on'); if (e.code === 'Escape' || e.code === 'KeyP') pause(live());
 });
 addEventListener('keyup', (e) => { if (held(e.code)) inp[held(e.code)] = false; });
 addEventListener('blur', () => { for (const k in inp) inp[k] = false; pause(true); });
 $('courses').innerHTML = Object.entries(COURSES).map(([id, c]) => `<button value="${id}">${c.label}</button>`).join('');
-document.querySelectorAll('[data-opt]').forEach((g) => { const k = g.dataset.opt, sync = () => g.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.value === String(opts[k]))); g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || (net?.role === 'guest' && ['course', 'weather', 'laps', 'level'].includes(k))) return; queueMicrotask(() => net?.changed()); if (k === 'course') { if (b.value !== opts.course) { opts.course = b.value; rig(); sync(); swapCourse(); } return; } opts[k] = b.value; sync(); if (k === 'laps') courseCard(); if (k === 'brakes') brakeKeys(); if (['bike', 'front', 'rear', 'susp', 'shock', 'post'].includes(k)) garage(true); if (k === 'weather') weather.start(b.value === 'changeable' || b.value === 'random' ? 'sun' : b.value); }); sync(); syncs.push(sync); });
+document.querySelectorAll('[data-opt]').forEach((g) => { const k = g.dataset.opt, sync = () => g.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.value === String(opts[k]))); g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || (net?.role === 'guest' && ['course', 'weather', 'laps', 'level'].includes(k))) return; queueMicrotask(() => net?.changed()); if (k === 'course') { if (b.value !== opts.course) { opts.course = b.value; rig(); sync(); swapCourse(); } return; } opts[k] = b.value; sync(); if (['laps', 'weather', 'descents'].includes(k)) courseCard(); if (k === 'brakes') brakeKeys(); if (['bike', 'front', 'rear', 'susp', 'shock', 'post'].includes(k)) garage(true); if (k === 'weather') weather.start(b.value === 'changeable' || b.value === 'random' ? 'sun' : b.value); }); sync(); syncs.push(sync); });
 brakeKeys();
 // modes: each remembers the course you last picked in it
 const lastOf = { xco: 'loam', four: 'fourcross', down: 'blackrun' }; $('modes').innerHTML = Object.entries(MODES).map(([k, v]) => `<button value="${k}">${v}</button>`).join(''); $('modes').onclick = (e) => { const b = e.target.closest('button'); if (b && b.value !== kindOf(opts.course)) $('courses').querySelector(`[value=${lastOf[b.value]}]`).click(); };
 // course picker
 function courseCard() {
-  const c = track.course, best = +store.get(bestKey()), step = 8, X = track.px, Z = track.pz, x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z); let d = ''; for (let i = 0; i < Math.min(track.N, track.span / track.ds); i += step) d += `${i ? 'L' : 'M'}${X[i].toFixed(0)} ${Z[i].toFixed(0)}`;
+  const c = track.course, mine = bests(), best = mine.key && +store.get(mine.key), before = +store.get(mine.old), step = 8, X = track.px, Z = track.pz, x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z); let d = ''; for (let i = 0; i < Math.min(track.N, track.span / track.ds); i += step) d += `${i ? 'L' : 'M'}${X[i].toFixed(0)} ${Z[i].toFixed(0)}`;
   $('lapbox').hidden = !!track.run; const kind = kindOf(built); document.querySelectorAll('.feed').forEach((e) => (e.hidden = kind === 'down')); lastOf[kind] = built; $('modes').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.value === kind)); $('courses').querySelectorAll('button').forEach((b) => (b.hidden = kindOf(b.value) !== kind));
-  $('go').dataset.text = c.practice ? 'start practice' : kind === 'down' ? 'start run' : 'start race'; if (!net?.on) $('go').textContent = $('go').dataset.text; $('cplace').textContent = c.place; $('cnote').textContent = c.note; $('cstats').textContent = `${track.run ? `${Math.round(track.run / 10) * 10} m long · ${Math.round(track.py[0] - track.samp(track.py, track.run))} m down` : `${(track.L / 1000).toFixed(1)} km lap · ${Math.round(track.climb)} m climbing`}${best ? ` · best ${fmt(best)}` : ''}`;
+  $('go').dataset.text = c.practice ? 'start practice' : kind === 'down' ? 'start run' : 'start race'; if (!net?.on) $('go').textContent = $('go').dataset.text; $('cplace').textContent = c.place; $('cnote').textContent = c.note; $('cstats').textContent = `${track.run ? `${Math.round(track.run / 10) * 10} m long · ${Math.round(track.py[0] - track.samp(track.py, track.run))} m down` : `${(track.L / 1000).toFixed(1)} km lap · ${Math.round(track.climb)} m climbing`}${best ? ` · best ${fmt(best)} (${mine.label})` : before ? ` · earlier best ${fmt(before)}` : ''}`;
   $('cmap').setAttribute('viewBox', `${x0 - 14} ${z0 - 14} ${x1 - x0 + 28} ${z1 - z0 + 28}`); const big = Math.max(1, Math.max(x1 - x0, z1 - z0) / 330); $('cmap').innerHTML = `<path d="${d}${track.run ? '' : 'Z'}" style="stroke-width:${(6 * big).toFixed(1)}"/><circle cx="${X[0]}" cy="${Z[0]}" r="${(11 * big).toFixed(1)}"/>`;
 }
 function swapCourse() { const l = $('loading'); l.hidden = false; setTimeout(() => { l.hidden = true; if (built === opts.course || mode !== 'menu') return; build(); menu(); garage(false); }, 40); } // let the message paint first
@@ -327,7 +331,10 @@ function liftView(h, dt) {
   const up = lerp(b.y + .4, lerp(b.y, Math.min(h.at.y, h.base + 34), .56), w); lk.set(lerp(b.x, h.at.x, h.t > RESCUE.leave ? .5 : 0), up, lerp(b.z, h.at.z, h.t > RESCUE.leave ? .5 : 0)); view.look.lerp(lk, Math.min(1, dt * 3)); view.shake *= Math.max(0, 1 - 6 * dt);
   cam.position.copy(view.pos); cam.lookAt(view.look); cam.updateMatrixWorld(); world.fade.value.set(b.x, b.y, b.z).applyMatrix4(cam.matrixWorldInverse);
 }
+/** the high camera looks down through the trees: open them up over the next stretch of trail */
+function clearing(f) { world.open.value = 1; world.path.value.forEach((p, i) => { const q = track.at(f.s + 1 + i * 3.6); p.set(q.x, track.surf(f.s + 1 + i * 3.6, 0) + .3, q.z).applyMatrix4(cam.matrixWorldInverse); }); }
 function camera(dt) {
+  world.open.value = 0;
   const f = who(), camMode = watching ? WATCH[watchCam][1] : playerCam;
   if (camMode === 4 && mode !== 'menu') return trackside(f, dt);
   const h = !watching && lifts.get(me); if (h?.root.visible) return liftView(h, dt);
@@ -339,32 +346,36 @@ function camera(dt) {
     view.yaw += angDiff(dir, view.yaw) * Math.min(1, dt * 2.6); const s = Math.sin(view.yaw), c = Math.cos(view.yaw), z = 1 + f.v * .014; want.set(f.x - s * view.c.back * z, f.y + view.c.up * z, f.z - c * view.c.back * z); lk.set(f.x + s * view.c.ahead, f.y + .95, f.z + c * view.c.ahead); if (fix) { const o = f.flat === 'chain' ? -.2 : f.flat === 'rear' ? -.55 : .7; lk.set(f.x + Math.sin(f.yaw) * o, f.y + .85, f.z + Math.cos(f.yaw) * o); }
   }
   if (!view.pos) { view.pos = want.clone(); view.look.copy(lk); view.tilt = 0; } view.pos.x = want.x; view.pos.z = want.z; view.pos.y = lerp(view.pos.y, want.y, Math.min(1, dt * 7)); view.look.lerp(lk, Math.min(1, dt * (f.state === 'service' || f.grace > 0 ? 5 : 14)));
-  view.pos.y = Math.max(view.pos.y, track.terrain(view.pos.x, view.pos.z) + .8); cam.position.copy(view.pos); view.shake *= Math.max(0, 1 - 6 * dt); const q = view.shake * .35; cam.position.x += noise(clock * 24, 1) * q; cam.position.y += noise(clock * 24, 9) * q; cam.lookAt(view.look); view.tilt = lerp(view.tilt || 0, mode === 'race' && f.state === 'ride' ? f.lean * .09 * clamp(f.v / 8, 0, 1) : 0, Math.min(1, dt * 5)); cam.rotateZ(-view.tilt); cam.updateMatrixWorld();
+  view.pos.y = Math.max(view.pos.y, track.terrain(view.pos.x, view.pos.z) + .8); cam.position.copy(view.pos); view.shake *= Math.max(0, 1 - 6 * dt); const q = view.shake * .35; cam.position.x += noise(clock * 24, 1) * q; cam.position.y += noise(clock * 24, 9) * q; cam.lookAt(view.look); view.tilt = lerp(view.tilt || 0, mode === 'race' && f.state === 'ride' ? f.lean * .09 * clamp(f.v / 8, 0, 1) : 0, Math.min(1, dt * 5)); cam.rotateZ(-view.tilt); cam.updateMatrixWorld(); if (camMode === 1 && mode !== 'menu') clearing(f);
   world.fade.value.set(f.x, f.y + .9, f.z).applyMatrix4(cam.matrixWorldInverse);
 }
 
 /** the weather and the place as they sound: the ears are the camera */
 const airs = () => Object.assign(weather.now, { wet: weather.wet }), scape = { ear: { x: 0, y: 0, z: 0, rx: 1, rz: 0 } };
 function around(r) { const e = cam.matrixWorld.elements, l = Math.hypot(e[0], e[2]) || 1, o = scape.ear; o.x = e[12]; o.y = e[13]; o.z = e[14]; o.rx = e[0] / l; o.rz = e[2] / l; const h = world.hear(r.x, r.z); scape.faces = h.faces; scape.mid = h.mid; scape.woods = h.woods; scape.kind = weather.kind; scape.wood = track.samp(track.bridgeM, r.s) > .5 || track.deck(r.s) > .35; scape.others = heat ? null : watching ? rivals : [me, ...rivals]; return scape; }
+/** the part of the screen the results card leaves free: left of it, or above it on a narrow one */
+function beside() { const c = document.querySelector('#done .card').getBoundingClientRect(), W = innerWidth, H = innerHeight, l = c.left / W, t = c.top / H; return l * W * 1.2 > t * H ? { x: l / 2, y: .5, w: Math.max(.2, l), h: 1 } : { x: .5, y: Math.max(.1, t / 2), w: 1, h: Math.max(.2, t) }; }
 /** a frame of the prize giving */
 function prizes(dt) {
-  stage.update(dt, sound, world); lens(36, .3); stage.camera(cam, document.body.dataset.mode === 'done'); world.fade.value.set(0, 0, 1e4);
+  stage.update(dt, sound, world); lens(36, .3); stage.camera(cam, document.body.dataset.mode === 'done' ? beside() : null); world.open.value = 0; world.fade.value.set(0, 0, 1e4);
   mechanics.forEach((m) => m.update(dt, star, model)); ground.step(dt, track, star.s, renderer.domElement.height); weather.update(dt, cam, star); world.update(clock, star, weather.wet);
   sound.update(star, airs(), world.crowdAt(star.x, star.z), true, null, around(star)); draw();
 }
+const smoothly = new Smooth();
 function frame(dt) {
-  dt = Math.min(dt, .1); clock += dt; acc += dt; while (acc >= DT) { sim(); acc -= DT; }
+  dt = Math.min(dt, .1); clock += dt; acc += dt; while (acc >= DT) { smoothly.note([me, ...rivals]); sim(); acc -= DT; }
   net?.tick(performance.now()); if (mode === 'done' && !stage && me.evac && !(net?.on && ended && lifts.get(me)?.done)) { if (finishT > RESCUE.card) { document.body.dataset.mode = 'done'; if (net?.on && (tableT -= dt) < 0) { tableT = .5; waiting(); } } } else if (mode === 'done' && !stage && solo()) { if (finishT > 3.6) document.body.dataset.mode = 'done'; } else if (mode === 'done' && !stage && finishT > 3.6 && (!net?.on || ended)) ceremony(); else if (net?.on && mode === 'done' && !stage && !ended && finishT > 3.6 && (tableT -= dt) < 0) { tableT = .5; document.body.dataset.mode = 'done'; waiting(); }
   if (stage && stage.t > SHOW.card) document.body.dataset.mode = 'done';
-  world.openGate(mode === 'count' || mode === 'wait' ? 0 : 1, dt);
+  world.openGate(mode === 'count' || mode === 'wait' || (mode === 'pause' && pausedIn === 'count') ? 0 : 1, dt);
   if (stage) return prizes(dt);
+  smoothly.apply([me, ...rivals], acc / DT);
   const still = mode === 'pause' ? 0 : dt; if (!watching) { model.update(me, still); if (still) ground.mark(track, me, weather.wet); } if (still && !stage) for (const r of heat ? [rivals[focus]] : rivals) ground.mark(track, r, weather.wet); if (watching) whoModel().root.visible = true; rescue(still); camera(dt); mechanics.forEach((m) => { const i = me.state === 'service' ? -1 : rivals.findIndex((r) => r.remote && r.state === 'service' && track.zoneAt(r.s) === m.zone); m.update(still, i < 0 ? me : rivals[i], i < 0 ? model : models[i]); }); rivals.forEach((r, i) => { const m = models[i]; if (watching) m.firstPerson(pov && i === focus); m.far = Math.hypot(r.x - cam.position.x, r.z - cam.position.z); m.root.visible = (!heat || i === focus) && m.far < 170; if (m.root.visible) { m.detail(watching && i === focus ? -1 : m.far); m.update(r, still); } });
   ground.step(still, track, who().s, renderer.domElement.height); if (weather.update(still, cam, who()) && (mode === 'race' || mode === 'done')) sound.play('thunder'); world.update(clock, mode === 'menu' ? null : who(), weather.wet);
   if (watching) { const o = order(), f = who(), i = o.indexOf(f), n = i ? o[i - 1] : o[1]; race.place = i + 1; race.field = o.length; race.wet = weather.wet; race.weather = weather.target.label + (weather.wet > .35 ? ' · wet' : ''); race.gap = gapTo(n, f, i); if (heat) { race.place = heat.place || heat.n + 1; race.field = heat.list.length; race.gap = heat.off == null ? (homes().filter((q) => q !== f).length ? `best ${fmt(homes().find((q) => q !== f).finishTime)}` : 'first on the hill') : `${signed(heat.off)} s on the best`; } hud.watch(still, f, race, heat ? heat.t : raceT, laps()); }
   else if (mode !== 'menu') {
-    const o = order(), i = o.indexOf(me), n = i ? o[i - 1] : o[1], g = n ? Math.abs(n.dist - me.dist) : 0; race.place = i + 1; race.field = o.length; race.wet = weather.wet; race.weather = weather.target.label + (weather.wet > .35 ? ' · wet' : ''); if (clocks.length) { race.place = me.finished ? 1 + clocks.filter((c) => c.t < me.total).length : split ? 1 + clocks.filter((c) => c.splits[split - 1] < me.splitAt).length : 1; race.field = 8; } if (clocks.length && me.finished) race.off = me.total - Math.min(...clocks.map((c) => c.t)); race.gap = clocks.length ? (split ? `${race.off < 0 ? '−' : '+'}${Math.abs(race.off).toFixed(1)} s on the best` : 'against the clock') : n ? gapTo(n, me, i) : 'practice'; hud.update(still, me, race, cam); hud.coach(still, me, solo() ? opts : null);
+    const o = order(), i = o.indexOf(me), n = i ? o[i - 1] : o[1], g = n ? Math.abs(n.dist - me.dist) : 0; race.place = i + 1; race.field = o.length; race.wet = weather.wet; race.weather = weather.target.label + (weather.wet > .35 ? ' · wet' : ''); if (clocks.length) { race.place = me.finished ? 1 + clocks.filter((c) => c.t < me.total).length : split ? 1 + clocks.filter((c) => c.splits[split - 1] < me.splitAt).length : '–'; race.field = 8; } if (clocks.length && me.finished) race.off = me.total - Math.min(...clocks.map((c) => c.t)); race.gap = clocks.length ? (split ? `${race.off < 0 ? '−' : '+'}${Math.abs(race.off).toFixed(1)} s on the best` : 'against the clock') : n ? gapTo(n, me, i) : 'practice'; hud.update(still, me, race, cam); hud.coach(still, me, solo() ? opts : null);
   }
-  const ear = who(); sound.update(ear, airs(), world.crowdAt(ear.x, ear.z), mode === 'race' || mode === 'done', whoModel(), around(ear)); draw(); if (tagOf.size) tagging();
+  const ear = who(); sound.update(ear, airs(), world.crowdAt(ear.x, ear.z), mode === 'race' || mode === 'done', whoModel(), around(ear)); draw(); if (tagOf.size) tagging(); smoothly.restore();
 }
 let last = performance.now(); const loop = (t) => { requestAnimationFrame(loop); const dt = (t - last) / 1000; last = Math.max(last, t); if (!debug.hold) frame(Math.max(0, dt)); };
 // handy from the console: __loam.auto(true), __loam.jump(500)
@@ -387,4 +398,7 @@ net = new Online({
 });
 // browsers stop drawing a page that is hidden or covered by another window, but friends still need its riders to move: a worker keeps the clock going
 try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 40)']))); w.onmessage = () => { const t = performance.now(); if (net.on && !debug.hold && t - last > 130) { last += Math.max(0, t - last - 1000); while (t - last > 1) { const dt = Math.min(100, t - last); last += dt; frame(dt / 1000); } } }; } catch { /* the race then waits while the page is hidden */ }
+// phones and tablets without a keyboard: say so, and offer what does work
+if (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches) document.body.dataset.touch = '';
+$('typed').onclick = () => delete document.body.dataset.touch; $('towatch').onclick = () => start(true); addEventListener('keydown', () => delete document.body.dataset.touch); $('view').addEventListener('click', () => { if ('touch' in document.body.dataset) pause(true); }); // no Esc key either: a tap pauses
 menu(); garage(false); riderBox(); $('loading').hidden = true; requestAnimationFrame(loop);

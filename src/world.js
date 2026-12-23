@@ -3,7 +3,7 @@ import { hewn } from './stone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BANNER } from './courses.js';
 import { clamp, lerp, noise, makeRng, smooth, RUT, RIBS } from './track.js';
-import { earth, rough, plants, plain, round, AIR } from './surface.js';
+import { earth, rough, plants, plain, round, AIR, AHEAD } from './surface.js';
 import { packed } from './physics.js';
 import { TREES, TUFT, FERN, BUSH } from './flora.js';
 
@@ -47,8 +47,8 @@ export const ADS = [['LOAM XCO', '#2c5f9e', '#fff8ea', '#f0c14a'], ['BigMoss', '
 export class World {
   constructor(scene, track) {
     this.root = scene; this.scene = new THREE.Group(); scene.add(this.scene); this.t = track; this.rng = makeRng(42); this.theme = track.course.theme; applyTheme(this.theme);
-    this.fade = { value: new THREE.Vector3(0, 0, -10) };
-    this.patches = []; this.small = []; this.casts = []; this.groundMat = earth({ dirt: PAL.dirt2, turf: PAL.grass[3] }); this.trailMat = this.groundMat; this.propMat = plain(); this.rockMat = rough('rock', { scale: .55, bump: 1.1, moss: .85 }); this.riddenMat = rough('rock', { scale: .8, bump: 1.4, moss: .12 }); this.barkMat = rough('bark', { scale: .8, bump: 1.2, moss: .5 }); this.leafMat = plants(this.fade); this.grassMat = plants();
+    this.fade = { value: new THREE.Vector3(0, 0, -10) }; this.path = { value: Array.from({ length: AHEAD }, () => new THREE.Vector3(0, 0, 1)) }; this.open = { value: 0 };
+    this.patches = []; this.small = []; this.casts = []; this.groundMat = earth({ dirt: PAL.dirt2, turf: PAL.grass[3] }); this.trailMat = this.groundMat; this.propMat = plain(); this.rockMat = rough('rock', { scale: .55, bump: 1.1, moss: .85 }); this.riddenMat = rough('rock', { scale: .8, bump: 1.4, moss: .12 }); this.barkMat = rough('bark', { scale: .8, bump: 1.2, moss: .5 }); this.leafMat = plants(this.fade, this.path, this.open); this.grassMat = plants();
     this.deckMat = plain({ side: THREE.DoubleSide }); this.fans = { rider: { value: new THREE.Vector3(1e5, 0, 0) }, t: { value: 0 }, mood: { value: new THREE.Vector2() } }; this.gasp = this.wild = { t: -99, k: 0 }; this.fanMat = this._cheering(plain(), false); this.armMat = this._cheering(plain(), true);
     this._terrain(); this._ribbon(); this._trees(); this._rocks(); this._litter(); this._roots(); this._puddles(); this._bridge(); this._flyover(); this._logs(); this._landmarks(); this._venue(); this._far();
   }
