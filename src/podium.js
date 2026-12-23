@@ -117,7 +117,7 @@ export class Podium {
     board(label('', { w: 8, h: 8, bg: '#3c74b8' }), 5.3, 2.9, 0, 2.08, -1.086);
     this._wall();
     board(
-      label(BANNER[track.course.kind] || 'LOAM XCO', { w: 1024, h: 192, size: 150, bg: '#3c74b8', fg: '#fff8ea' }),
+      label(BANNER[track.course.kind] || 'LOAM MTB', { w: 1024, h: 192, size: 150, bg: '#3c74b8', fg: '#fff8ea' }),
       4.6,
       0.86,
       0,

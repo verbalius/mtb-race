@@ -1,4 +1,4 @@
-# Loam: mountain bike racing
+# Loam: MTB racing
 
 A realistic mountain bike racing simulation in the browser, in three modes (cross-country, 4-cross and downhill): gears, stamina, weather, punctures and courses modelled on real World Cup venues.
 

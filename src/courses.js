@@ -1426,5 +1426,5 @@ export const COURSES = {
 };
 export const MODES = { xco: 'XCO', four: '4-cross', down: 'Downhill' },
   kindOf = (id) => COURSES[id]?.kind || 'xco';
-export const BANNER = { four: 'LOAM 4X', down: 'LOAM DH' }; // what the barriers and the podium say; cross-country is LOAM XCO
+export const BANNER = { four: 'LOAM 4X', down: 'LOAM DH' }; // what the barriers and the podium say; cross-country is LOAM MTB
 export const courseOf = (id) => COURSES[id] || COURSES.loam;

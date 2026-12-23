@@ -134,7 +134,7 @@ export function label(text, { bg = '#f6f1e4', fg = '#20302f', w = 256, h = 96, s
 
 /** the sponsors: name, cloth, lettering, stripe */
 export const ADS = [
-  ['LOAM XCO', '#2c5f9e', '#fff8ea', '#f0c14a'],
+  ['LOAM MTB', '#2c5f9e', '#fff8ea', '#f0c14a'],
   ['BigMoss', '#f7f5ef', '#d9432e', '#2f62b0'],
   ['val di loam', '#1d3557', '#fff8ea', '#7fc4de'],
   ['vittorina', '#f7f5ef', '#22282b', '#d9432e'],
@@ -2407,7 +2407,7 @@ export class World {
       g.font = 'italic 800 78px "Avenir Next","Segoe UI",sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(BANNER[T.course.kind] || 'LOAM XCO', 256, 54, 470);
+      g.fillText(BANNER[T.course.kind] || 'LOAM MTB', 256, 54, 470);
       const t = new THREE.CanvasTexture(cv);
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 4;

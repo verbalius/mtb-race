@@ -2483,7 +2483,7 @@ export class BikeModel {
         frame,
         jersey,
         fork,
-        title: BANNER[dh ? 'down' : big ? 'four' : ''] || 'LOAM XCO',
+        title: BANNER[dh ? 'down' : big ? 'four' : ''] || 'LOAM MTB',
       })),
       sticker = (g, parent) => parent.add(new THREE.Mesh(g, D));
     sticker(label(0.16, 0.16, [256, 0, 256, 256]).rotateX(-0.25).translate(0, 0.084, 0.1065), this.fork);
