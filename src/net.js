@@ -24,6 +24,7 @@ export class Room {
   host(tries = 0) {
     const code = newCode(),
       peer = (this.peer = new Peer(PREFIX + code));
+    this.id = PREFIX + code; // kept here: the peer forgets its own name while the introductions service is away
     let open = false;
     peer.on('open', () => {
       if (!open) {
@@ -42,7 +43,8 @@ export class Room {
   }
   join(code) {
     const peer = (this.peer = new Peer());
-    peer.on('open', () => {
+    peer.on('open', (id) => {
+      this.id ??= id;
       if (!this.lines.size) this._line(peer.connect(PREFIX + code, { reliable: true, serialization: 'json' }));
     });
     peer.on('error', (e) => {

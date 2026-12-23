@@ -82,7 +82,7 @@ export class Online {
   }
   /** guests reach each other through the host */
   _voiceTo(to, m) {
-    if (this.host_) this.room?.send(to, { t: 'rtc', from: this.room.peer.id, m });
+    if (this.host_) this.room?.send(to, { t: 'rtc', from: this.room.id, m });
     else this.room?.send(this.hostId, { t: 'rtc', to, m });
   }
   leave() {
@@ -130,7 +130,7 @@ export class Online {
       Object.assign(p, clean(m.me));
       this._lobby();
     } else if (m.t === 'rtc') {
-      if (m.to === this.room.peer.id) this.voice.signal(id, m.m);
+      if (m.to === this.room.id) this.voice.signal(id, m.m);
       else if (m.to !== id && this.players.some((q) => q.id === m.to))
         this.room.send(m.to, { t: 'rtc', from: id, m: m.m });
     } else if (m.t === 'ready') {
@@ -158,7 +158,7 @@ export class Online {
         .map(({ name, color, number }) => ({ name, color, number })),
       shared = Object.fromEntries(SHARED.map((k) => [k, this.game.opts[k]]));
     this.list = list;
-    const ids = (this.ids = this.players.map((p) => (p.id === 'host' ? this.room.peer.id : p.id)));
+    const ids = (this.ids = this.players.map((p) => (p.id === 'host' ? this.room.id : p.id)));
     this.voice.sync(ids.slice(1));
     this.players.forEach((p, i) => {
       if (i) this.room.send(p.id, { t: 'lobby', you: i, list, ids, shared, racing: this.phase !== 'lobby' });
@@ -182,7 +182,7 @@ export class Online {
       p.ready = !i;
       p.done = false;
     });
-    const ids = (this.slotId = this.players.map((p, i) => (i ? p.id : this.room.peer.id)));
+    const ids = (this.slotId = this.players.map((p, i) => (i ? p.id : this.room.id)));
     this.firstHome = null;
     this.homeT = 0;
     const shared = Object.fromEntries(SHARED.map((k) => [k, this.game.opts[k]])),
@@ -240,7 +240,7 @@ export class Online {
       this.list = names(m.list);
       this.you = +m.you;
       this.ids = peers(m.ids);
-      this.voice.sync(this.ids.filter((id) => id !== this.room.peer.id));
+      this.voice.sync(this.ids.filter((id) => id !== this.room.id));
       this.away = !!m.racing;
       this.last = this._allowed(m.shared);
       if (this.phase === 'lobby') this.game.shared(this.last);
@@ -362,6 +362,9 @@ export class Online {
     if (v.blocked) return 'Click anywhere to hear your friends.';
     if (!v.on) return v.mic ? 'You are muted.' : 'You can hear friends without turning yours on.';
     if (v.silent) return 'Your microphone is on but silent. Check which one the browser and computer are using.';
+    if (v.stuck.length)
+      return `Your voice can’t get through to ${all(v.stuck)}. Still trying, but one of your networks may block it: a phone hotspot often helps.`;
+    if (v.unheard.length) return `Connected. ${all(v.unheard)} may need to click the game once to hear you.`;
     if (late.length) return `Connecting your voice to ${all(late)}…`;
     return reached.length
       ? `${all(reached)} can hear you. Headphones prevent echo.`

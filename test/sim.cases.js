@@ -743,13 +743,14 @@ test('slow corners use the bars, fast corners use the lean', () => {
 test('in mud each tyre fails at its own end: slick rear spins and slides, slick front pushes wide', () => {
   const f = feat('mud'),
     go = (setup) => {
-      const n = { spin: 0, front: 0, rear: 0 };
-      for (let k = 0; k < 6; k++) {
-        const r = at(f.s0 - 6, 5, { setup, d: (k - 3) * 0.15, rng: makeRng(k) });
+      const n = { spin: 0, front: 0, rear: 0, all: 0 };
+      for (let k = 0; k < 12; k++) {
+        const r = at(f.s0 - 6, 5, { setup, d: (k - 6) * 0.08, rng: makeRng(k) });
         run(
           r,
           12,
           (q) => {
+            n.all++;
             if (q.spinning) n.spin++;
             if (q.sliding) n[q.sliding]++;
             return {
@@ -763,6 +764,7 @@ test('in mud each tyre fails at its own end: slick rear spins and slides, slick 
           (q) => q.state !== 'ride' || T.delta(q.s, f.s1) > 3,
         );
       }
+      for (const x of ['spin', 'front', 'rear']) n[x] = Math.round((n[x] / n.all) * 1000); // for every thousand steps ridden: a fall ends a run early
       return n;
     };
   const base = go({}),

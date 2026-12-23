@@ -41,6 +41,7 @@ Pick "practice" as the course for a short lap (0.8 km, about two minutes) with e
 
 - One bar holds stamina (bright) inside the energy reserve (gold): stamina can never be higher than the energy left.
 - Stamina comes back through clever riding: coasting most, a comfortable cadence (68 to 100 rpm) a little, grinding or sprinting not at all.
+- When stamina drains fast or runs low, a tip says why and what to do: stop sprinting, change gear, coast, drink or eat. To keep the reserve high, eat before it is half empty, avoid heavy gears, ride behind others and sprint in short bursts.
 - Downhill has no food or water: a run is too short to need it.
 - Big boulders on ten downhills: some lie in the trail with a long back and a steep face (roll it slowly, fly off it fast, or go round on the left, through a bog that is safe but much slower), others stand left and right in turn and are solid.
 - Hard line is the toughest downhill: rock rolls, a 5 m cliff, a road gap, two walls of loose rock and a canyon 16 m across. The canyon needs about 48 km/h; slower, take the ledge on its left. Fall in and the run is over.

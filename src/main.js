@@ -1033,7 +1033,7 @@ $('quit').onclick = $('tomenu').onclick = () => (net.on ? net.leave() : menu());
 const SAY = {
   thirsty: ['thirsty: press [D] to drink', false],
   parched: ['dehydrated! [D] to drink', false],
-  tired: ['out of breath, ease off', false],
+  tired: ['out of breath: let go of [↑] and coast', false],
   bonk: ['bonked! let your heart rate settle', false],
   recovered: ['heart rate back under control', false],
   service: ['mechanic is on it', false],
@@ -2016,7 +2016,7 @@ function frame(dt) {
         : 'practice';
     hud.update(still, me, race, cam);
     hud.timed(clocks.length ? plate(me, me.finished ? me.total : me.time) : null);
-    hud.coach(still, me, solo() ? opts : null);
+    hud.coach(still, me, solo() ? opts : null, watching ? null : opts);
   }
   const ear = who();
   sound.pov = pov;

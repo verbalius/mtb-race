@@ -1,5 +1,5 @@
 import { clamp, lerp } from './track.js';
-import { TIPS, HOLD, tipsOn, tipAt } from './tips.js';
+import { TIPS, HOLD, tipsOn, tipAt, SAVE, tiring } from './tips.js';
 import { keys } from './keys.js';
 import { mendTime, HEART, gearsOf } from './physics.js';
 const PW = 230; // width of the elevation graph beside the map
@@ -207,11 +207,27 @@ export class Hud {
     caps(e, text);
     e.className = 'on' + (big ? ' big' : '');
   }
-  /** practice: what to do about the obstacle ahead. `o` is the menu options, or null for no tips */
-  coach(dt, r, o) {
+  /** advice on saving the legs, in every race: one line for a few seconds, and the same one not again for a while */
+  _legs(dt, r) {
+    if (this.legs?.r !== r || r.time < this.legs.time) this.legs = { r, was: r.stamina, key: '', t: 0, said: {} }; // a new race
+    const a = this.legs;
+    a.time = r.time;
+    a.t += dt;
+    if (dt > 0) a.was += (r.stamina - a.was) * Math.min(1, dt * 0.7);
+    if (a.key && a.t < 6 && !r.finished) return a.key;
+    a.key = '';
+    const key = a.t > 14 || !Object.keys(a.said).length ? tiring(r, r.stamina < a.was - 4) : '';
+    if (!key || r.time - (a.said[key] ?? -99) < 50) return '';
+    a.said[key] = r.time;
+    a.t = 0;
+    return (a.key = key);
+  }
+  /** what to do about the obstacle ahead (`o`: the menu options, or null outside practice), else about tired legs (`all`: the menu options, always) */
+  coach(dt, r, o, all = o) {
     this.tipT = (this.tipT || 0) + dt;
     const t = o && r.state !== 'service' && !r.finished ? tipAt(this.tips, r.dist < 0 ? 0 : r.s) : null,
-      text = t ? TIPS[t.key](o) : '';
+      save = all && !t ? this._legs(dt, r) : '',
+      text = t ? TIPS[t.key](o) : save ? SAVE[save](all) : '';
     if (text === this.tipText || (o && this.tipText && !r.finished && this.tipT < HOLD)) return;
     this.tipText = text;
     this.tipT = 0;

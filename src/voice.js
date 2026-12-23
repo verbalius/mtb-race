@@ -1,14 +1,30 @@
 // Voices of the people in the race. Whoever turns their microphone on calls everyone else directly; listening needs no microphone. Off until asked for.
 // Calls are arranged over the race's own lines, and the listener confirms once sound is playing. A call nobody confirms is made again.
-import { util } from 'peerjs';
+import * as peerjs from 'peerjs';
 const WHY = {
   NotAllowedError: 'The browser is blocking the microphone. Allow it in the address bar and try again.',
   NotFoundError: 'No microphone found.',
   NotReadableError: 'Another program is using the microphone.',
 };
-const line = () => new RTCPeerConnection({ iceServers: util.defaultConfig.iceServers });
-/** wait for this side's addresses, so one message carries everything */
-const gathered = (pc, ms = 4000) =>
+const line = () => new RTCPeerConnection({ iceServers: (peerjs.util ?? peerjs.default.util).defaultConfig.iceServers });
+/** A call gets `first` ms to connect, and `lost` ms to come back once it has dropped. `gather`: how long to collect addresses before the first message; later ones follow by themselves */
+export const CALL = { first: 30000, lost: 10000, deaf: 30000, gather: 500 };
+/** Send every address as soon as it is found. Waiting for all of them can take longer than a call is given, when a relay server doesn't answer. */
+const trickle = (pc, line, send) => {
+  line.early = [];
+  pc.onicecandidate = (e) => {
+    if (e.candidate && line.sent) send(e.candidate.toJSON());
+  }; // the ones found before the first message are already in it
+};
+const heard = async (line, c) => {
+  if (!line.pc.remoteDescription) return void line.early.push(c);
+  await line.pc.addIceCandidate(c).catch(() => {}); // one bad address must not end the call
+};
+const flush = async (line) => {
+  for (const c of line.early.splice(0)) await heard(line, c);
+};
+/** give the nearest addresses a moment, so the first message is already useful */
+const gathered = (pc, ms = CALL.gather) =>
   new Promise((done) => {
     if (pc.iceGatheringState === 'complete') return done();
     const t = setTimeout(done, ms);
@@ -25,6 +41,7 @@ export class Voice {
     this.out = new Map();
     this.in = new Map();
     this.ids = [];
+    this.fails = new Map(); // calls in a row that never got through, by person
     this.mic = null;
     this.on = this.asking = this.silent = this.blocked = false;
     this.error = '';
@@ -49,14 +66,22 @@ export class Voice {
     const now = performance.now();
     for (const [id, o] of [...this.out]) {
       const s = o.pc.connectionState;
-      if (s === 'connected') o.wellAt = now;
+      if (s === 'connected') {
+        o.wellAt = now;
+        o.linked = true;
+        o.linkedAt ??= now;
+        this.fails.delete(id);
+      }
       if (
         s === 'failed' ||
         s === 'closed' ||
-        now - o.wellAt > 10000 ||
-        (s === 'connected' && !o.ok && now - o.born > 30000)
-      )
+        now - o.wellAt > (o.linked ? CALL.lost : CALL.first) ||
+        (s === 'connected' && !o.ok && now - o.linkedAt > CALL.deaf)
+      ) {
+        if (!o.linked) this.fails.set(id, (this.fails.get(id) || 0) + 1);
         this._hang(id);
+        this.changed();
+      }
     }
     for (const id of ids) if (!this.out.has(id)) this._call(id);
   }
@@ -66,11 +91,16 @@ export class Voice {
       o = { pc, n: ++this.n, ok: false, born: now, wellAt: now };
     this.out.set(id, o);
     const mine = () => this.out.get(id) === o;
+    trickle(pc, o, (c) => mine() && this.send?.(id, { k: 'ice', to: 'in', n: o.n, c }));
+    pc.onconnectionstatechange = () => mine() && this.changed();
     try {
       for (const t of this.mic.stream.getAudioTracks()) pc.addTrack(t, this.mic.stream);
       await pc.setLocalDescription(await pc.createOffer());
       await gathered(pc);
-      if (mine()) this.send(id, { k: 'offer', n: o.n, sdp: pc.localDescription.sdp });
+      if (mine()) {
+        this.send(id, { k: 'offer', n: o.n, sdp: pc.localDescription.sdp });
+        o.sent = true;
+      }
     } catch {
       if (mine()) this._hang(id);
     }
@@ -84,9 +114,13 @@ export class Voice {
       sdp = typeof m.sdp === 'string' && m.sdp.length < 30000 ? m.sdp : null;
     try {
       if (m.k === 'offer' && sdp) await this._answer(from, m.n, sdp);
-      else if (m.k === 'answer' && sdp && o?.n === m.n && o.pc.signalingState === 'have-local-offer')
+      else if (m.k === 'answer' && sdp && o?.n === m.n && o.pc.signalingState === 'have-local-offer') {
         await o.pc.setRemoteDescription({ type: 'answer', sdp });
-      else if (m.k === 'ok' && o?.n === m.n) {
+        await flush(o);
+      } else if (m.k === 'ice' && typeof m.c?.candidate === 'string' && m.c.candidate.length < 600) {
+        const line = m.to === 'in' ? v : o;
+        if (line?.n === m.n && line.early.length < 60) await heard(line, m.c);
+      } else if (m.k === 'ok' && o?.n === m.n) {
         o.ok = true;
         this.changed();
       } else if (m.k === 'bye' && v?.n === m.n) this._drop(from);
@@ -101,6 +135,7 @@ export class Voice {
       v = { pc, n, until: 0 },
       mine = () => this.in.get(from) === v;
     this.in.set(from, v);
+    trickle(pc, v, (c) => mine() && this.send?.(from, { k: 'ice', to: 'out', n, c }));
     pc.ontrack = (e) => {
       if (!mine() || v.el) return;
       const stream = e.streams[0] || new MediaStream([e.track]);
@@ -117,9 +152,13 @@ export class Voice {
       else if (pc.connectionState === 'connected') this._confirm(from, v);
     };
     await pc.setRemoteDescription({ type: 'offer', sdp });
+    await flush(v);
     await pc.setLocalDescription(await pc.createAnswer());
     await gathered(pc);
-    if (mine()) this.send(from, { k: 'answer', n, sdp: pc.localDescription.sdp });
+    if (mine()) {
+      this.send(from, { k: 'answer', n, sdp: pc.localDescription.sdp });
+      v.sent = true;
+    }
     this.changed();
   }
   _play(id, v) {
@@ -174,6 +213,14 @@ export class Voice {
   /** people my microphone hasn't reached yet */
   get waiting() {
     return this.mic ? this.ids.filter((id) => !this.out.get(id)?.ok) : [];
+  }
+  /** of those: the call is through, but their browser won't play sound until they click or press a key */
+  get unheard() {
+    return this.waiting.filter((id) => this.out.get(id)?.pc.connectionState === 'connected');
+  }
+  /** and the ones no call gets through to */
+  get stuck() {
+    return this.waiting.filter((id) => (this.fails.get(id) || 0) >= 2);
   }
   _meter(stream) {
     if (!this.c) return { until: 0 };
@@ -260,6 +307,7 @@ export class Voice {
     this.send = null;
     for (const id of [...this.in.keys()]) this._drop(id);
     this.ids = [];
+    this.fails.clear();
     this.error = '';
   }
 }

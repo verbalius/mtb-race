@@ -243,3 +243,36 @@ test('the menu has a level between normal and hard, and it is', () => {
     }
   }
 });
+
+test('stamina: advice names the reason it is running out, and says nothing when the legs are fine', async () => {
+  const { tiring, SAVE, TIPS } = await import('../src/tips.js'),
+    r = {
+      state: 'ride',
+      stamina: 90,
+      energy: 95,
+      water: 80,
+      bottles: [3],
+      snacks: 1,
+      cadence: 85,
+      pedalling: true,
+      sprinting: false,
+    },
+    say = (p, falling = false) => tiring({ ...r, ...p }, falling);
+  assert.equal(say({}), '');
+  assert.equal(say({ stamina: 70 }, true), '');
+  assert.equal(say({ stamina: 45, sprinting: true }, true), 'sprint');
+  assert.equal(say({ stamina: 45, sprinting: true, light: true }, true), 'burst');
+  assert.equal(say({ stamina: 25, cadence: 115 }), 'spin');
+  assert.equal(say({ stamina: 25, cadence: 50 }), 'grind');
+  assert.equal(say({ stamina: 25 }), 'coast');
+  assert.equal(say({ stamina: 25, pedalling: false }), '');
+  assert.equal(say({ stamina: 40, water: 10 }), 'drink');
+  assert.equal(say({ stamina: 40, water: 10, bottles: [0] }), 'dry');
+  assert.equal(say({ stamina: 48, energy: 50 }), 'eat');
+  assert.equal(say({ stamina: 48, energy: 50, snacks: 0 }), 'hungry');
+  assert.equal(say({ stamina: 48, energy: 50, light: true }), '');
+  assert.equal(say({ stamina: 5, finished: true }), '');
+  for (const gears of ['auto', 'manual'])
+    for (const [k, f] of Object.entries(SAVE)) assert.ok(f({ gears, brakes: 'one' }).length < 125, k);
+  assert.ok(TIPS.sprint);
+});

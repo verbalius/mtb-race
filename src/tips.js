@@ -47,6 +47,39 @@ export const TIPS = {
     (o.brakes === 'two' ? ' Too much [S] tips you over the front.' : ''),
   finish: () => 'Last stretch: [shift] sprint for the line. Then try it again in the rain.',
 };
+/** What to do about legs that are emptying: the first of these that is true is the reason. `falling`: stamina is dropping right now. Returns the key of a line in SAVE, or '' */
+export function tiring(r, falling) {
+  if (r.finished || !['ride', 'run'].includes(r.state)) return '';
+  const low = r.stamina < 30,
+    capped = r.energy < 55 && r.stamina > r.energy - 6; // stamina is as full as the reserve lets it be
+  if (!r.light && r.water < 25 && r.stamina < 60) return r.bottles?.some((b) => b > 0) ? 'drink' : 'dry';
+  if (!r.light && capped) return r.snacks > 0 ? 'eat' : 'hungry';
+  if (!(low || (falling && r.stamina < 50))) return '';
+  if (r.sprinting) return r.light ? 'burst' : 'sprint';
+  if (r.pedalling && r.cadence > 100) return 'spin';
+  if (r.pedalling && r.cadence < 68) return 'grind';
+  return low && r.pedalling ? 'coast' : '';
+}
+const auto = (o) => o.gears === 'auto';
+export const SAVE = {
+  sprint: () =>
+    'Stamina is draining fast: let go of [shift]. Sprint in short bursts, then give your legs a few seconds.',
+  burst: () => 'Stamina is draining fast: sprint only out of slow turns, then let the hill and pumping carry you.',
+  spin: (o) =>
+    auto(o)
+      ? 'Your legs are spinning too fast: let go of [↑] and roll until the bike shifts up.'
+      : 'Your legs are spinning too fast: press [A] for a harder gear.',
+  grind: (o) =>
+    auto(o)
+      ? 'This gear is too heavy to recover in: ease off before the climb, and keep some speed.'
+      : 'This gear is too heavy to recover in: press [Z] for an easier one.',
+  coast: () => 'Low on stamina: stop pedalling for a few seconds. Coasting brings it back almost twice as fast.',
+  drink: () => 'You are too dry to recover: press [D] to drink, and your stamina comes back faster.',
+  dry: () => 'You are too dry to recover and your bottles are empty: grab one in the feed zone.',
+  eat: () => 'Stamina can’t rise above your energy, the gold bar. Press [C] to eat and raise it.',
+  hungry: () =>
+    'Energy is low, so stamina can’t fill up. Pick up a snack in the feed zone, and ride behind others to save it.',
+};
 const kind = (f) => (f.type === 'rocks' && f.light ? 'rocksLight' : f.steep ? 'steepRocks' : f.type);
 /** every tip on a course as { s0, s1, key }, in riding order */
 export function tipsOn(track) {

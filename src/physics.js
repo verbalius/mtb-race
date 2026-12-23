@@ -24,6 +24,8 @@ const FLATS = 0.6; // how easily rocks cut a tyre, over and above what the tyre 
 export const BAY = 6; // the mechanic works this far into a zone, clear of the bottle hand-ups
 // Heart: spinning fast, sprinting and climbing push it up. Hold it in the red too long and the rider bonks.
 export const HEART = { red: 174, max: 194, limit: 6, clear: 145 };
+/** What riding costs. `pedal`, `sprint`: stamina a second, at a brisk cadence and on top of it when sprinting; `back`: how fast it returns; `burn`, `dig`: the same two for the energy reserve */
+export const LEGS = { pedal: 3.6, sprint: 8.5, back: 6, burn: 0.18, dig: 0.48 };
 // Water only goes down, faster when working and in the heat. Below `dry` the rider weakens; at zero there is almost nothing left.
 export const WATER = { sip: 34, dry: 25 };
 // Shifts under load on a climb add up and fade by `fade` a second: three quick ones are noisy, more are a gamble.
@@ -1033,14 +1035,14 @@ export class Rider {
                   : c >= 68 && c <= 100
                     ? 0.92
                     : 0.4;
-    this.stamina += 5.2 * smart * (this.hr >= HEART.red ? 0.5 : 1) * this.t.air * (1 - 0.8 * this.parched) * dt;
+    this.stamina += LEGS.back * smart * (this.hr >= HEART.red ? 0.5 : 1) * this.t.air * (1 - 0.8 * this.parched) * dt;
     if (!this.light)
       this.water -=
         (hard ? 0.27 + (this.sprinting ? 0.3 : 0) + clamp((this.hr - 140) / 50, 0, 1) * 0.12 : 0.1) *
         env.heat *
         env.heat *
         dt;
-    if (hard) this.energy -= (0.24 * legs + (this.sprinting ? 0.75 : 0)) * env.heat * dt;
+    if (hard) this.energy -= (LEGS.burn * legs + (this.sprinting ? LEGS.dig : 0)) * env.heat * dt;
     if (this.eatLeft > 0) {
       const e = Math.min(this.eatLeft, 5 * dt);
       this.eatLeft -= e;
@@ -1361,8 +1363,8 @@ export class Rider {
       if (this.v > 0.8) F *= 1 - (this.sprinting ? 0.3 : 0.22) * Math.cos(this.crank * 2); // two pushes per turn, two dead spots
       if (this.gear <= firstGear(this)) F *= 1 + 1.4 * clamp(1 - this.v / 1.8, 0, 1); // standing on the pedals to get moving
       this.stamina -=
-        (4.7 * Math.pow(clamp(cad / 88, 0.45, 1.5), 1.4) + // light gear, fast legs: the heart and lungs pay
-          (this.sprinting ? 13 : 0)) *
+        (LEGS.pedal * Math.pow(clamp(cad / 88, 0.45, 1.5), 1.4) + // light gear, fast legs: the heart and lungs pay
+          (this.sprinting ? LEGS.sprint : 0)) *
         dt;
       this.crank += (Math.min(cad, 150) / 60) * Math.PI * 2 * dt;
       if (this.sprinting) this.unsettle(3 * dt * (off ? 3 : 1));
