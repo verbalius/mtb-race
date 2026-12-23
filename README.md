@@ -17,6 +17,8 @@ Or download `index.html` and open it. No server or internet needed.
 | Space | jump (bunny hop) | W | whip: hold it in the air, let go before you land |
 | T | microphone, when racing friends | Backspace | restart |
 
+On your first visit the game offers a riding lesson: the keys one at a time, each until you have used it, then a tip for every obstacle. You can repeat it from the settings. The first cross-country, 4-cross and downhill race each start with a few lines on what is new in them.
+
 Every key can be changed in the settings, and a gamepad works too, with analogue steering and brakes. The settings also hold the volumes, camera shake, motion blur and picture quality.
 
 ## Modes
@@ -42,6 +44,7 @@ Pick "practice" as the course for a short lap (0.8 km, about two minutes) with e
 - One bar holds stamina (bright) inside the energy reserve (gold): stamina can never be higher than the energy left.
 - Stamina comes back through clever riding: coasting most, a comfortable cadence (68 to 100 rpm) a little, grinding or sprinting not at all.
 - When stamina drains fast or runs low, a tip says why and what to do: stop sprinting, change gear, coast, drink or eat. To keep the reserve high, eat before it is half empty, avoid heavy gears, ride behind others and sprint in short bursts.
+- A downhill starts in a gate with a ten-second countdown. From five on you may go when you like, and your time starts when your front wheel crosses the line. A voice counts, and the clock beside the ramp shows the countdown and then your time. The finish is a round arena behind two towers of screens. On berms the bike helps you carve the turn and find the good line; steer out of the bend and it lets go. With friends everyone starts together on “go”.
 - Downhill has no food or water: a run is too short to need it.
 - Big boulders on ten downhills: some lie in the trail with a long back and a steep face (roll it slowly, fly off it fast, or go round on the left, through a bog that is safe but much slower), others stand left and right in turn and are solid.
 - Hard line is the toughest downhill: rock rolls, a 5 m cliff, a road gap, two walls of loose rock and a canyon 16 m across. The canyon needs about 48 km/h; slower, take the ledge on its left. Fall in and the run is over.
@@ -51,6 +54,7 @@ Pick "practice" as the course for a short lap (0.8 km, about two minutes) with e
 - Pump the waves, in all three modes: press ↑ as you come over each crest and let go on the way up. In rhythm every wave gives you speed; holding the key is just pedalling.
 - The g-force readout above the speed shows what you feel now, and the peak of the last few seconds.
 - In downhill with friends everyone is a see-through ghost: you see each other but never touch.
+- Eating and drinking can be automatic (menu, more race options): the rider then does both in time, on calm pieces of trail. You still have to pass the feed zone for more. New players start with it on.
 - Food (C) is the only thing that refills the energy reserve. Drinking (D) only refills the water bar.
 - Water runs down faster when working hard and in the sun, slower in rain and fog. Below a quarter you weaken and steer badly; at zero there is almost no power left.
 - Easy gear, fast legs: loads the heart and drains stamina. Hard gear, slow legs: burns the energy reserve.

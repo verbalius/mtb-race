@@ -56,8 +56,12 @@ const roll = (x, face) =>
     : x < face - ROLL.foot
       ? x - ROLL.top / 2
       : face - (ROLL.top + ROLL.foot) / 2 - Math.max(0, face - x) ** 2 / 2 / ROLL.foot;
+/** the start house of a downhill: how high its platform stands, where the ramp ends, and how far back it reaches (m) */
+export const HUT = { high: 1.02, foot: 8, back: 18 };
+/** the finish arena of a downhill: how far past the line its middle is, and its radius (m) */
+export const ARENA = { ahead: 23, r: 16 };
 /** Downhill trails are raw. deep: how high the lumps stand (m), line: how much of that is left on the worn line, wild: how much rougher it is down a chute, torn: the same for the stretches where hundreds of braking wheels have dug the ground to pieces. xc: how much of all this the descents of a cross-country lap get */
-export const ROUGH = { deep: 0.16, line: 0.5, wild: 1.45, torn: 1.8, xc: 0.7 };
+export const ROUGH = { deep: 0.185, line: 0.58, bank: 0.75, wild: 1.5, torn: 1.9, xc: 0.55 };
 /** Chutes: the hill falls away under you. drop: extra metres lost, long: over how many, least: not worth it below this, out: metres of run-out, which never tilts uphill, most: how many to a course, ledge: the step halfway down, which launches whoever comes too fast */
 export const CHUTE = {
   down: { drop: 7, least: 3.6, long: 17, out: 32, most: 5, ledge: 0.55, apart: 85 },
@@ -154,6 +158,12 @@ export class Track {
           i = (k + N) % N;
         this.py[i] = lerp(y6 + G * (6 - Math.max(s, -RAMP)), hill[i], smooth((-RAMP - s) / EASE));
       }
+      // downhill riders start from a platform, down a steep ramp
+      if (this.course.kind === 'down')
+        for (let k = Math.ceil(-HUT.back / this.ds); k * this.ds < HUT.foot; k++) {
+          const s = k * this.ds;
+          this.py[(k + N) % N] += HUT.high * (s < 0 ? smooth((s + HUT.back) / 3) : 1 - smooth(s / HUT.foot));
+        }
     }
     this.climb = 0;
     for (let i = 0; i < N; i++) this.climb += Math.max(0, this.py[(i + 1) % N] - this.py[i]);
@@ -560,8 +570,19 @@ export class Track {
         }
     }
     this.W = this.blur(W, 4);
+    // a downhill ends in a round, paved arena: the trail simply opens out into a circle, so the ground, the riders and the barriers all follow
+    this.arena = null;
+    if (fast) {
+      const s = this.run + ARENA.ahead;
+      this.arena = { ...this.at(s), s, r: ARENA.r };
+      for (let i = 0; i < N; i++) {
+        const o = Math.abs(i * this.ds - s);
+        if (o < ARENA.r) this.W[i] = Math.max(this.W[i], Math.sqrt(ARENA.r ** 2 - o * o));
+      }
+    }
     this.forest = C.forest.map(range); // singletrack squeezed between trees
     this.paved = (C.paved || []).map(range);
+    if (this.arena) this.paved.push([this.run + 6, this.arena.s + ARENA.r + 1]);
     // Feed + tech zones. `side` is the sign of d on which helpers stand.
     this.zones = C.zones.map(([a, b], i) => ({
       name: `feed & tech ${i + 1}`,
@@ -717,6 +738,10 @@ export class Track {
     }
     this.lumps = this.blur(a, 3);
   }
+  /** how much of the rough ground is left on a berm: every wheel packs the same bank, so it rides smooth */
+  packedBank(s) {
+    return this.berm ? 1 - ROUGH.bank * smooth((Math.abs(this.samp(this.berm, s)) - 0.05) / 0.35) : 1;
+  }
   roughAt(s, d) {
     const m = this.lumps ? this.samp(this.lumps, s) : 0;
     if (m < 0.01) return 0;
@@ -727,7 +752,7 @@ export class Track {
     }
     const n = 0.5 + 0.5 * (0.55 * noise(s * 0.72, d * 0.95 + 11) + 0.45 * noise(s * 0.31 + 7, d * 0.5 + 40)),
       worn = lerp(ROUGH.line, 1, smooth((Math.abs(d - this.line(s)) - 0.25) / 0.8));
-    return step + ROUGH.deep * m * n * worn;
+    return step + ROUGH.deep * m * n * worn * this.packedBank(s);
   }
   _runout(f) {
     if (!f.long) return this.fast ? 14 : 9;
@@ -871,7 +896,7 @@ export class Track {
       const w = c.brake
         ? Math.pow(0.5 - 0.5 * Math.cos((x / 1.9) * Math.PI * 2), 1.4)
         : 0.5 + 0.3 * Math.sin(x * 2.3 + d * 0.5) + 0.2 * Math.sin(x * 3.7 + 1.3 - d * 0.9);
-      return c.h * w * ends * easy;
+      return c.h * w * ends * easy * this.packedBank(s);
     }
     return 0;
   }
@@ -1442,7 +1467,7 @@ export class Track {
   }
   /** The part of a downhill loop nobody rides: no trail is drawn there. */
   gone(s) {
-    return !!this.run && s > this.run + 75 && s < this.L - 25;
+    return !!this.run && s > (this.arena ? this.arena.s + this.arena.r + 1 : this.run + 75) && s < this.L - 25;
   }
   /** How far a race goes: so many laps, or to the bottom of a downhill course. 999 laps means riding round and round behind the menu. */
   goal(laps) {
@@ -1890,6 +1915,10 @@ export class Track {
   }
   /** Where people stand to watch: along a downhill's last straight and beside the jumps, drops and rocks. No tree grows there, or its branches would hide them. */
   watched(s, d) {
+    if (this.arena && Math.abs(s - this.arena.s) < ARENA.r + 12) {
+      const p = this.at(s, d);
+      if (Math.hypot(p.x - this.arena.x, p.z - this.arena.z) < ARENA.r + 7) return true;
+    }
     if (this.arrows.some((m) => s > m.s - 9 && s < m.s + 2 && d * m.d > 0 && Math.abs(d) < Math.abs(m.d) + 1.6))
       return true;
     if (this.marshals.some((m) => s > m.s - 7 && s < m.s + 3 && d * m.q > 0 && Math.abs(d) < this.width(s) + 5))
@@ -1910,6 +1939,7 @@ export class Track {
     const clear = [
       ...this.zones.map((z) => ({ ...this.at((z.s0 + z.s1) / 2), r: 24 })),
       { ...this.at(0), r: 34 },
+      ...(this.arena ? [{ ...this.arena, r: ARENA.r + 11 }] : []), // room for the people, the tents and the big screen
       ...(this.course.huts || []).map(([x, z]) => ({ x, z, r: 10 })),
       ...(this.course.lake ? [{ ...this.course.lake, r: this.course.lake.r * 1.25 }] : []),
     ];

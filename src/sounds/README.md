@@ -1,5 +1,7 @@
 # Recordings
 
+The voice in `countdown/` (ten seconds, five to one, go) was recorded for this game and supplied by its owner.
+
 Trimmed, levelled and packed from these files. None of them asks for credit; it is given here anyway.
 
 | File | Source | Licence |

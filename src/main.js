@@ -39,11 +39,15 @@ import {
   backward,
   shelter,
   nosing,
+  nibble,
 } from './physics.js';
 import { Sound } from './audio.js';
 import { Lens } from './lens.js';
 import { store } from './store.js';
 import { bestOf } from './bests.js';
+import { INTRO, LESSONS, Tutor } from './tutor.js';
+import { LINE, START, StartGate } from './gate.js';
+import { Caller, line } from './caller.js';
 import { Smooth, Beat } from './smooth.js';
 import { HELD, keys } from './keys.js';
 import { Pad, both } from './pad.js';
@@ -90,6 +94,7 @@ const draw = () => {
 };
 let fresh = true;
 const newHere = !store.get('loam.opts');
+if (newHere && store.get('loam.met') == null) store.set('loam.met', ''); // nothing introduced yet, on later visits either
 if (store.get('loam.more') == null) store.set('loam.more', newHere ? '0' : '1'); // the first time, the menu starts with the few choices that matter
 const opts = {
   course: 'loam',
@@ -99,6 +104,7 @@ const opts = {
   gears: 'auto',
   descents: 'free',
   brakes: 'one',
+  feed: newHere ? 'auto' : 'self',
   ...DEFAULT,
   ...JSON.parse(store.get('loam.opts') || '{}'),
 };
@@ -212,7 +218,7 @@ function rideClocks(field) {
     at = [];
   let t = 0;
   while (r.finishTime == null && t < 400) {
-    t += DT;
+    if (r.dist >= LINE) t += DT; // their clock starts at the wand too
     r.step(DT, weather.env, t, 1, [r]);
     if (at.length < 3 && r.dist > SPLITS[at.length] * track.run) at.push(t);
   }
@@ -364,6 +370,7 @@ function setup(menu) {
   me.gear = firstGear(me) + 1;
   me.grace = 6;
   me.help = helping();
+  me.carve = true; // the bike helps whoever plays to ride the berms
   ground.clear();
   if (watching) {
     // the player's place in the field goes to an eighth rider
@@ -465,10 +472,21 @@ function start(watch = false, online = null, quick = false) {
   weather.start(online?.sky || opts.weather);
   mode = online ? 'wait' : 'count';
   count = quick ? 2.4 : 3.6;
+  startGate = trial() ? new StartGate(quick ? START.open + 1 : START.from) : null; // starting again: no need to wait the whole ten seconds
+  me.inGate = !!startGate;
   raceT = falls = 0;
   rung = new Set();
   tv = null;
   document.body.dataset.mode = 'race';
+  // the practice lap teaches the keys; the first race of each kind says what is new in it
+  tutor = null;
+  const kind = kindOf(built);
+  if (!watching && solo()) tutor = new Tutor(LESSONS, opts);
+  else if (!watching && !met.has(kind)) {
+    tutor = new Tutor(INTRO[kind], opts);
+    met.add(kind);
+    store.set('loam.met', [...met].join());
+  }
   hud.say(online ? 'waiting for everyone' : 'ready', true, online ? 20 : 1);
   for (const k of HELD) inp[k] = false;
 }
@@ -476,6 +494,10 @@ function start(watch = false, online = null, quick = false) {
 const live = () => mode === 'race' || mode === 'count';
 const helping = () => ({ help: 1, bit: 0.5 })[opts.descents] || 0;
 /** Falling a lot: three times in 75 seconds. Asked once, while they lie there, and never again after a no */
+const caller = new Caller();
+let startGate = null; // the downhill start, while it is a race against the clock
+let tutor = null; // the lessons of this race, if there are any
+const met = new Set((store.get('loam.met') ?? (newHere ? '' : 'xco,four,down')).split(',').filter(Boolean)); // kinds of race already introduced
 let tumbles = [],
   offerAt = 0,
   offered = false;
@@ -526,6 +548,7 @@ function pause(on = live()) {
 const bests = () => bestOf({ ...opts, laps: laps() }, mode === 'menu' ? null : weather.kind);
 /** the end of a watched race: everyone home, or half a minute after the winner */
 function results() {
+  $('next').hidden = true;
   mode = 'done';
   finishT = 9;
   const L = track.goal(laps()),
@@ -610,6 +633,7 @@ function closeRace(list) {
   $('again').disabled = false;
 }
 function finish() {
+  $('next').hidden = !solo();
   $('again').textContent = net?.on ? 'back to lobby' : solo() ? 'ride again' : 'race again';
   $('again').disabled = !!net?.on;
   tableT = 0;
@@ -633,6 +657,7 @@ function finish() {
 
 /** a landing nobody rides away from: the run is over, and the helicopter does the rest */
 function evacuated(e) {
+  $('next').hidden = true;
   $('again').textContent = net?.on ? 'back to lobby' : 'ride again';
   $('again').disabled = !!net?.on;
   tableT = 0;
@@ -739,6 +764,7 @@ function act(a) {
     }
     return;
   }
+  tutor?.did(a);
   if (a === 'harder') me.shift(1);
   else if (a === 'easier') me.shift(-1);
   else if (a === 'camera') {
@@ -763,8 +789,10 @@ function padMenu(what) {
   }
   const set = panel.on,
     shown = document.body.dataset.mode,
-    box = set ? '#settings' : { menu: '#menu, #garage', pause: '#pause', offer: '#offer', done: '#done' }[shown],
-    main = { menu: 'go', pause: 'resume', offer: 'helpme', done: 'again' }[shown];
+    box = set
+      ? '#settings'
+      : { welcome: '#welcome', menu: '#menu, #garage', pause: '#pause', offer: '#offer', done: '#done' }[shown],
+    main = { welcome: 'wlearn', menu: 'go', pause: 'resume', offer: 'helpme', done: 'again' }[shown];
   if (!box) return;
   if (what === 'back')
     return set
@@ -904,15 +932,34 @@ $('moreb').onclick = $('tuneb').onclick = () => {
   folds();
 };
 $('new').hidden = !newHere && !!(store.get('loam.rode') || store.get('loam.opts'));
-$('learn').onclick = () => {
-  opts.course = 'practice';
+/** straight into a race on this course */
+function rideOn(course) {
+  opts.course = course;
   syncs.forEach((f) => f());
-  if (built !== 'practice') {
+  if (built !== course) {
+    rig();
     build();
     menu();
     garage(false);
   }
   start();
+}
+$('learn').onclick = $('wlearn').onclick = () => rideOn('practice');
+$('wskip').onclick = () => {
+  store.set('loam.rode', '1');
+  document.body.dataset.mode = 'menu';
+  $('go').focus();
+};
+$('relearn').onclick = () => {
+  if (net.on) return hud.say('leave your friends’ race first', false, 3);
+  panel.open(false);
+  rideOn('practice');
+};
+$('next').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (newHere && !met.size && opts.level === 'normal') opts.level = 'easy'; // a first race is easier to like when it can be won
+  rideOn(b.value);
 };
 // course picker
 function courseCard() {
@@ -1049,7 +1096,7 @@ function handle(e) {
   sound.play(e.type, e);
   if (e.type === 'surge') hud.say(e.k > 0.75 ? 'perfect pump' : 'pump', e.k > 0.75, 0.6);
   if (e.type === 'service') me.flat === 'chain' ? sound.chainFix() : sound.wheelChange();
-  if (SAY[e.type]) hud.say(...SAY[e.type]);
+  if (SAY[e.type] && !(opts.feed === 'auto' && e.type === 'thirsty' && me.sips)) hud.say(...SAY[e.type]);
   if (e.type === 'fixed' && e.wheel === 'chain') hud.say(e.self ? 'chain joined, go!' : 'new chain, go!');
   else if (e.type === 'fixed' && e.self) hud.say('it holds air, go!');
   if (e.type === 'strain') hud.say('chain is crunching: let go of [↑] to shift');
@@ -1245,10 +1292,29 @@ function news(f) {
     if (w === 'attacks') world.react('wild', 0.7);
   }
 }
+/** the downhill start: the countdown goes on while the rider may already be rolling */
+function atGate() {
+  const e = startGate.step(DT, me.dist);
+  if (e === 'away') {
+    me.inGate = false;
+    hud.say('go', true, 1);
+    sound.play('go');
+  } else if (e === 'go') {
+    hud.say('go when you are ready', false, 4);
+    if (!sound.count(0)) sound.play('beep');
+  } else if (e) {
+    hud.say(String(e), true, 1.1);
+    if (!sound.count(e) && !caller.say(line(e), sound.muted ? 0 : settings.all) && e <= START.open) sound.play('beep');
+  }
+  const use = both(inp, held);
+  if (startGate.open && mode === 'count' && (use.pedal || use.sprint || auto)) mode = 'race'; // a foot stays on the ground until they push off
+}
 function sim() {
   const env = weather.env,
     racing = mode === 'race' || mode === 'done';
+  if (startGate && live() && !startGate.away) atGate();
   if (mode === 'count') {
+    if (startGate) return;
     const b = Math.ceil(count);
     count -= DT;
     const n = Math.ceil(count);
@@ -1274,6 +1340,7 @@ function sim() {
         : both(inp, held);
   me.draft = ghosts() ? 0 : shelter(me, rivals);
   if (use.mine && opts.gears === 'auto') me.autoShift(DT, use.pedal);
+  if (use.mine && opts.feed === 'auto') nibble(me);
   me.step(DT, use, env);
   const field = [me, ...rivals];
   for (const r of rivals)
@@ -1720,12 +1787,13 @@ function riderView(dt, fresh) {
   eye.y -= f.y;
   eye.z -= f.z; // steady the head, not the ride
   if (fresh) eyeOff.copy(eye);
-  else eyeOff.lerp(eye, Math.min(1, dt * 14));
+  else eyeOff.lerp(eye, Math.min(1, dt * 11));
   cam.position.set(f.x, f.y, f.z).add(eyeOff);
-  const look = fresh ? f.yaw : view.yaw + angDiff(f.yaw + f.steer * 0.16, view.yaw) * Math.min(1, dt * 11);
+  // like a stabilised action camera: the horizon hardly tips and the head follows a little late, so the bars swing and lean underneath
+  const look = fresh ? f.yaw : view.yaw + angDiff(f.yaw + f.steer * 0.16, view.yaw) * Math.min(1, dt * 8);
   view.yaw = look;
   view.pitch = lerp(fresh ? f.pitch * 0.75 : view.pitch, f.pitch * 0.75, Math.min(1, dt * 7));
-  view.roll = lerp(fresh ? 0 : view.roll, f.lean * 0.5, Math.min(1, dt * 8));
+  view.roll = lerp(fresh ? 0 : view.roll, f.lean * 0.26, Math.min(1, dt * 6));
   view.shake *= Math.max(0, 1 - 6 * dt);
   // ground that is torn up shakes the camera in bursts, more the faster it is ridden
   const torn = f.air || !settings.shake ? 0 : clamp(track.roughAt(f.s, f.d) * 7, 0, 1) * clamp(f.v / 11, 0, 1.2);
@@ -1735,7 +1803,7 @@ function riderView(dt, fresh) {
     back = backward(f), // leading near the line: a look over the shoulder for whoever is behind
     way = Math.cos(back);
   cam.rotation.set(
-    (view.pitch - nosing(f) * 0.7) * way - lerp(0.1, 0.26, (way + 1) / 2) + noise(clock * 22, 3) * q,
+    (view.pitch - nosing(f) * 0.7) * way - lerp(0.1, 0.4, (way + 1) / 2) + noise(clock * 22, 3) * q,
     look + back + Math.PI,
     view.roll * way + noise(clock * 19, 7) * q,
     'YXZ',
@@ -1933,7 +2001,22 @@ function frame(dt) {
     waiting();
   }
   if (stage && stage.t > SHOW.card) document.body.dataset.mode = 'done';
-  world.openGate(mode === 'count' || mode === 'wait' || (mode === 'pause' && pausedIn === 'count') ? 0 : 1, dt);
+  if (track.arena) {
+    const r = who(),
+      t = r === me && !watching ? (me.finished ? me.total : null) : r.finishTime;
+    const near = mode === 'race' && r.dist > track.run - 130; // the clock runs on the screens for the last stretch
+    world.bill(
+      r.name || 'you',
+      r.color,
+      t != null && mode !== 'menu'
+        ? fmt(t)
+        : near
+          ? fmt(watching ? r.time || 0 : me.time)
+          : `no. ${r.number ?? grid[r.slot]?.number ?? 1}`,
+    );
+  }
+  if (startGate) world.startClock(startGate, dt, me.s < 60 ? fmt(me.time) : world.clock?.text || '');
+  else world.openGate(mode === 'count' || mode === 'wait' || (mode === 'pause' && pausedIn === 'count') ? 0 : 1, dt);
   if (stage) return prizes(dt);
   smoothly.apply([me, ...rivals], acc / DT);
   const still = mode === 'pause' ? 0 : dt;
@@ -2016,11 +2099,18 @@ function frame(dt) {
         : 'practice';
     hud.update(still, me, race, cam);
     hud.timed(clocks.length ? plate(me, me.finished ? me.total : me.time) : null);
-    hud.coach(still, me, solo() ? opts : null, watching ? null : opts);
+    hud.coach(still, me, solo() ? opts : null, watching ? null : opts, tutor);
   }
   const ear = who();
   sound.pov = pov;
-  sound.update(ear, airs(), world.crowdAt(ear.x, ear.z), mode === 'race' || mode === 'done', whoModel(), around(ear));
+  sound.update(
+    ear,
+    airs(),
+    world.crowdAt(ear.x, ear.z),
+    ['race', 'done', 'count', 'wait'].includes(mode),
+    whoModel(),
+    around(ear),
+  );
   if (mode === 'race') for (const w of world.patrol(ear)) sound.marshal(w);
   draw();
   if (tagOf.size) tagging();
@@ -2260,6 +2350,10 @@ $('view').addEventListener('click', () => {
 }); // no Esc key either: a tap pauses
 menu();
 garage(false);
+if (newHere && !store.get('loam.rode') && !net.invited && !('touch' in document.body.dataset)) {
+  document.body.dataset.mode = 'welcome'; // the very first visit
+  $('wlearn').focus();
+}
 riderBox();
 $('loading').hidden = true;
 requestAnimationFrame(loop);

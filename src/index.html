@@ -29,6 +29,19 @@
         user-select: none;
         -webkit-user-select: none;
       }
+      /* always there, on every screen, to tell a cached copy from a new one */
+      #ver {
+        position: fixed;
+        right: max(6px, env(safe-area-inset-right));
+        bottom: 3px;
+        z-index: 99;
+        font-size: 11px;
+        line-height: 1;
+        color: #fff8ea;
+        opacity: 0.65;
+        text-shadow: 0 0 3px #000a;
+        pointer-events: none;
+      }
       #view {
         position: fixed;
         inset: 0;
@@ -596,6 +609,35 @@
       #tip.on {
         opacity: 1;
       }
+      #tip[data-mark] {
+        border-left: 4px solid var(--gold);
+      }
+      #tip[data-mark]::before {
+        content: attr(data-mark);
+        display: block;
+        margin-bottom: 4px;
+        font-size: 14px;
+        color: var(--gold);
+      }
+      #tip.well {
+        border-left-color: #7fc46a;
+      }
+      #tip.well::before {
+        color: #9bdc86;
+      }
+      #welcome .card,
+      #next {
+        max-width: 560px;
+      }
+      #next .row {
+        margin-top: 12px;
+        gap: 8px;
+      }
+      #next .alt {
+        padding: 10px 16px;
+        background: rgba(255, 248, 234, 0.14);
+        border-radius: 4px;
+      }
       #msg {
         position: absolute;
         top: 21%;
@@ -992,10 +1034,6 @@
       .alt:hover {
         text-decoration: underline;
       }
-      #version {
-        font-size: 12px;
-        opacity: 0.55;
-      }
       .keys {
         display: grid;
         grid-template-columns: auto 1fr auto 1fr auto 1fr;
@@ -1013,6 +1051,7 @@
       }
       #pause,
       #offer,
+      #welcome,
       #done {
         inset: 0;
         place-items: center;
@@ -1020,6 +1059,7 @@
       }
       [data-mode='pause'] #pause,
       [data-mode='offer'] #offer,
+      [data-mode='welcome'] #welcome,
       [data-mode='done'] #done {
         display: grid;
       }
@@ -1585,8 +1625,8 @@
         settings and restart it.
       </p>
       <div id="new" hidden>
-        <p>New here? A two-minute lap shows you every obstacle and key.</p>
-        <button id="learn" class="alt">ride the practice lap</button>
+        <p>New here? A short lesson teaches you the keys one by one, then every obstacle.</p>
+        <button id="learn" class="alt">teach me to ride</button>
       </div>
       <div class="o" id="lobby" hidden>
         <span>race with friends</span>
@@ -1646,6 +1686,12 @@
             ><button value="auto">automatic</button>
           </div>
         </div>
+        <div class="o feed">
+          <span>food and water</span>
+          <div data-opt="feed">
+            <button value="self">I eat and drink myself</button><button value="auto">automatic</button>
+          </div>
+        </div>
         <div class="o">
           <span>downhills</span>
           <div data-opt="descents">
@@ -1676,7 +1722,6 @@
         ><span>camera</span><kbd data-key="pause"></kbd><span>pause</span><kbd data-key="mute"></kbd><span>mute</span
         ><kbd data-key="mic"></kbd><span>microphone</span>
       </div>
-      <small id="version">version dev</small>
     </section>
     <section id="garage" class="panel">
       <div class="o" id="rider">
@@ -1788,6 +1833,19 @@
         </p>
       </div>
     </section>
+    <section id="welcome" class="panel" role="dialog" aria-labelledby="wtitle">
+      <div class="card">
+        <h2 id="wtitle">welcome to loam</h2>
+        <p>
+          Learn to ride in about four minutes, alone on a short course: first the keys, one by one, then a tip for every
+          obstacle. Take your time: falling costs nothing here.
+        </p>
+        <div class="row">
+          <button id="wlearn" class="go">teach me to ride</button
+          ><button id="wskip" class="alt">skip, I’ll find out myself</button>
+        </div>
+      </div>
+    </section>
     <section id="offer" class="panel" role="dialog" aria-label="braking help">
       <div class="card">
         <h2>falling a lot?</h2>
@@ -1820,7 +1878,8 @@
         </div>
         <p id="card3d" class="sub"></p>
         <div class="row">
-          <button id="setclose" class="go">done</button><button id="keysusual" class="alt">usual keys</button>
+          <button id="setclose" class="go">done</button><button id="keysusual" class="alt">usual keys</button
+          ><button id="relearn" class="alt">riding lesson</button>
         </div>
       </div>
     </section>
@@ -1847,11 +1906,19 @@
           <tbody id="rows"></tbody>
         </table>
         <p id="stats"></p>
+        <div id="next" hidden>
+          <p>You know the bike now. Pick your first race: each one starts with what is new in it.</p>
+          <div class="row">
+            <button class="alt" value="loam">cross-country</button><button class="alt" value="fourcross">4-cross</button
+            ><button class="alt" value="blackrun">downhill</button>
+          </div>
+        </div>
         <div class="row">
           <button id="again" class="go">race again</button><button id="tomenu" class="alt">menu</button>
         </div>
       </div>
     </section>
+    <small id="ver">version dev</small>
     <script src="game.js"></script>
   </body>
 </html>

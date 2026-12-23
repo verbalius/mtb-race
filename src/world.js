@@ -3,7 +3,7 @@ import { Swarm } from './swarm.js';
 import { hewn } from './stone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BANNER } from './courses.js';
-import { clamp, lerp, noise, makeRng, smooth, RUT, RIBS, PAD, dangerous } from './track.js';
+import { clamp, lerp, noise, makeRng, smooth, RUT, RIBS, PAD, HUT, dangerous } from './track.js';
 import { earth, rough, plants, plain, round, AIR, AHEAD } from './surface.js';
 import { packed } from './physics.js';
 import { TREES, TUFT, FERN, BUSH } from './flora.js';
@@ -132,6 +132,8 @@ export function label(text, { bg = '#f6f1e4', fg = '#20302f', w = 256, h = 96, s
   return t;
 }
 
+/** how far round the finish arena the barriers and the people go, from its far end: all but the way in */
+const RING = 2.86;
 /** the sponsors: name, cloth, lettering, stripe */
 export const ADS = [
   ['LOAM MTB', '#2c5f9e', '#fff8ea', '#f0c14a'],
@@ -366,6 +368,8 @@ export class World {
             p = T.at(s, d),
             edge = Math.abs(v) === 4 && k === 's';
           let y = k === 'w' ? T.surf(s, d) : T.heightAt(s, d, p.x, p.z);
+          if (T.course.kind === 'down' && T.delta(s, 0) > -3.6 && T.delta(s, 0) < HUT.foot && Math.abs(d) < 1.6)
+            y -= 0.07; // the ground lies under the ramp's metal grid, and the tyres on top of it
           return { p: [p.x, edge ? y - 0.25 : y, p.z], d };
         }),
       };
@@ -1331,20 +1335,24 @@ export class World {
       frame = [],
       S = -1.05;
     if (bars4) for (const x of [-2.6, -1.3, 0, 1.3, 2.6]) frame.push(box(0.09, 1.25, 0.09, x, 0.62, 0, '#f6f1e4'));
+    if (!bars4)
+      return this._wand(
+        add([box(3.6, 0.5, 0.14, 0, 3.05, 0, '#17182b'), box(3.6, 0.07, 0.16, 0, 2.8, 0, '#d8ff3e')], S, 0),
+        W,
+      );
     for (const q of [-1, 1]) frame.push(box(0.3, 3.4, 0.3, q * (W + 0.5), 1.7, 0, '#3c7f8c'));
     frame.push(box(W * 2 + 1.3, 0.7, 0.3, 0, 3.6, 0, '#3c7f8c'));
     const f = add(frame, S, 0),
       m = new THREE.Mesh(
         new THREE.PlaneGeometry(3.6, 0.62),
         new THREE.MeshStandardMaterial({
-          map: label(bars4 ? '4-cross' : 'downhill', { bg: '#3c7f8c', fg: '#fff8ea' }),
+          map: label('4-cross', { bg: '#3c7f8c', fg: '#fff8ea' }),
           side: THREE.DoubleSide,
         }),
       );
     m.position.set(0, 3.6, -0.17);
     m.rotation.y = Math.PI;
     f.add(m);
-    if (!bars4) return;
     const bars = [];
     for (const x of [-1.95, -0.65, 0.65, 1.95]) {
       bars.push(box(1.12, 0.07, 0.05, x, 0.78, 0, '#dc4a38'), box(1.12, 0.07, 0.05, x, 0.1, 0, '#dc4a38'));
@@ -1354,6 +1362,341 @@ export class World {
     this.gate.position.set(0, 0.03, 0.06);
     this.gate.castShadow = true;
     f.add(this.gate);
+  }
+  /** A downhill start: a narrow printed house on a platform, a metal ramp between padded blocks, the wand across the rider's shins, and a big clock straight down the trail */
+  _wand(f, W) {
+    const T = this.t,
+      arm = box(1.75, 0.05, 0.05, 0.87, 0, 0, '#dc4a38');
+    this.wand = new THREE.Mesh(arm, this.propMat);
+    this.wand.position.set(-1.5, 0.62, 0);
+    f.add(this.wand);
+    // the house: two walls to stand between and a printed front on either side of the way out
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 512;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#17182b';
+    g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 34; i++) {
+      // torn stripes, thicker towards the bottom corner
+      const k = i / 34;
+      g.fillStyle = ['#d8ff3e', '#ff3f3f', '#d8ff3e', '#efb648'][i % 4];
+      g.save();
+      g.translate(40 + ((i * 97) % 260) * (1 - k * 0.4), 200 + k * 270);
+      g.rotate(-0.7);
+      g.fillRect(0, 0, 30 + ((i * 53) % 90), 5 + ((i * 7) % 12));
+      g.restore();
+    }
+    g.fillStyle = '#d8ff3e';
+    g.fillRect(28, 128, 456, 10);
+    g.fillStyle = '#fff8ea';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = 'italic 800 84px "Avenir Next","Segoe UI",sans-serif';
+    g.fillText('LOAM DH', 256, 72, 440);
+    ['KITTY', 'SHIMMY', 'BigMoss', 'SOCKS'].forEach((n, i) => {
+      g.fillStyle = ['#f0903a', '#2f6fd0', '#c22f2f', '#2f2f35'][i];
+      g.fillRect(322, 178 + i * 66, 150, 46);
+      g.fillStyle = '#fff8ea';
+      g.font = '800 30px "Avenir Next","Segoe UI",sans-serif';
+      g.fillText(n, 397, 202 + i * 66, 130);
+    });
+    const print = new THREE.CanvasTexture(cv);
+    print.colorSpace = THREE.SRGBColorSpace;
+    print.anisotropy = 4;
+    const cloth = new THREE.MeshStandardMaterial({ map: print, roughness: 0.8, side: THREE.DoubleSide }),
+      panel = (w, h, x, y, z, ry) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cloth);
+        m.position.set(x, y, z);
+        m.rotation.y = ry;
+        m.castShadow = true;
+        f.add(m);
+      },
+      house = [];
+    for (const q of [-1, 1]) {
+      panel(2.9, 2.5, q * 1.72, 1.25, -1.5, -q * (Math.PI / 2)); // the walls beside the rider
+      panel(2.7, 2.9, q * 3.1, 1.45, 0.02, 0); // the front, seen from the trail
+      house.push(box(0.1, 3, 0.1, q * 1.75, 1.5, 0, '#c9ced1'), box(0.1, 2.6, 0.1, q * 1.75, 1.3, -2.95, '#c9ced1'));
+      house.push(
+        box(2.8, 1.5, 0.12, q * 3.1, -0.72, 0, '#9c6a3f'),
+        box(2.7, 2.9, 0.05, q * 3.1, 1.45, -0.03, '#17182b'),
+      ); // boards below, plain cloth behind the print
+    }
+    f.add(new THREE.Mesh(mergeGeometries(house), this.propMat));
+    // the grid on the ramp
+    const mesh = document.createElement('canvas');
+    mesh.width = mesh.height = 64;
+    const m2 = mesh.getContext('2d');
+    m2.fillStyle = '#6b7176';
+    m2.fillRect(0, 0, 64, 64);
+    m2.strokeStyle = '#c3cacf';
+    m2.lineWidth = 7;
+    m2.beginPath();
+    for (const [a, b, c, d] of [
+      [0, 32, 32, 0],
+      [32, 0, 64, 32],
+      [64, 32, 32, 64],
+      [32, 64, 0, 32],
+    ])
+      (m2.moveTo(a, b), m2.lineTo(c, d));
+    m2.stroke();
+    const grid = new THREE.CanvasTexture(mesh);
+    grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
+    grid.colorSpace = THREE.SRGBColorSpace;
+    grid.anisotropy = 8;
+    const pos = [],
+      uv = [],
+      idx = [],
+      from = -3.6,
+      half = 1.3;
+    for (let i = 0; i <= 44; i++) {
+      const s = from + (i * (HUT.foot - from)) / 44;
+      for (const q of [-1, 1]) {
+        const p = T.at(s, q * half);
+        pos.push(p.x, T.surf(s, q * half, false) + 0.004, p.z);
+        uv.push((q + 1) * half * 5, s * 5);
+      }
+      if (i) idx.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2 - 1, i * 2, i * 2 + 1);
+    }
+    const deck = new THREE.BufferGeometry();
+    deck.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    deck.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    deck.setIndex(idx);
+    deck.computeVertexNormals();
+    const plate = new THREE.Mesh(
+      deck,
+      new THREE.MeshStandardMaterial({ map: grid, metalness: 0.35, roughness: 0.55, side: THREE.DoubleSide }),
+    );
+    plate.receiveShadow = true;
+    this.scene.add(plate);
+    // padded blocks down both sides, blue and yellow in turn
+    const wedge = (c) => {
+      const w = new THREE.Shape([new THREE.Vector2(-0.24, 0), new THREE.Vector2(0.24, 0), new THREE.Vector2(0, 0.46)]);
+      return paint(new THREE.ExtrudeGeometry(w, { depth: 1.35, bevelEnabled: false }).translate(0, 0, -0.67), c);
+    };
+    for (const q of [-1, 1])
+      for (let i = 0; i < 5; i++) {
+        const s = 0.1 + i * 1.6,
+          p = T.at(s, q * 1.62),
+          a = T.surf(s - 0.6, q * 1.62, false),
+          b = T.surf(s + 0.6, q * 1.62, false),
+          m = new THREE.Mesh(wedge((i + (q > 0 ? 1 : 0)) % 2 ? '#1f4fb4' : '#f2c21e'), this.propMat);
+        m.position.set(p.x, (a + b) / 2, p.z);
+        m.rotation.set(Math.atan2(a - b, 1.2), p.th, 0, 'YXZ');
+        m.castShadow = true;
+        this.scene.add(m);
+      }
+    // the clock, beside the foot of the ramp and turned to the rider: the countdown, then their time
+    const s = HUT.foot + 3,
+      d = -(T.width(s) + 0.7),
+      p = T.at(s, d),
+      home = T.at(-2),
+      c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    this.clock = {
+      c,
+      map,
+      text: null,
+      lamp: new THREE.MeshStandardMaterial({ color: '#15191b', emissive: '#ff2a1a' }),
+    };
+    this.clock.lamp.emissiveIntensity = 3.2;
+    const post = new THREE.Group();
+    post.position.set(p.x, T.ground(p.x, p.z, s), p.z);
+    post.rotation.y = Math.atan2(home.x - p.x, home.z - p.z);
+    const stand = [box(2.9, 1.75, 0.2, 0, 1.85, 0, '#1d2326')];
+    for (const q of [-1.2, 1.2]) stand.push(box(0.12, 1.4, 0.12, q, 0.5, 0, '#8d9599'));
+    post.add(new THREE.Mesh(mergeGeometries(stand), this.propMat));
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.7, 1.35),
+      new THREE.MeshBasicMaterial({ map, toneMapped: false }),
+    );
+    face.position.set(0, 2, 0.11);
+    post.add(face);
+    for (const q of [-1, 0, 1]) {
+      const lamp = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.09, 0.06, 16).rotateX(Math.PI / 2),
+        this.clock.lamp,
+      );
+      lamp.position.set(q * 0.4, 1.16, 0.12);
+      post.add(lamp);
+    }
+    this.scene.add(post);
+    T.addSolid(p.x, p.z, 0.6, 'start clock');
+  }
+  /** The finish of a downhill: two towers of screens with whoever is on the hill, tents round the arena, and a big screen at its far end */
+  _towers(add, H, W) {
+    const T = this.t,
+      A = T.arena,
+      screen = (w, h) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const map = new THREE.CanvasTexture(c);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 4;
+        return { c, map, mat: new THREE.MeshBasicMaterial({ map, toneMapped: false }) };
+      },
+      tall = screen(256, 640),
+      wide = screen(640, 320),
+      show = (s, w, h, f, x, y, z, ry) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), s.mat);
+        m.position.set(x, y, z);
+        m.rotation.y = ry;
+        f.add(m);
+      };
+    this.screens = [tall, wide];
+    const parts = [];
+    for (const q of [-1, 1]) {
+      const x = q * (W + 0.75);
+      parts.push(box(2.1, 5.3, 1.7, x, 2.65, 0, '#241d3d'), box(2.2, 0.16, 1.8, x, 5.36, 0, '#dc4a38'));
+      const e = T.at(H, x);
+      T.addSolid(e.x, e.z, 1.1, 'finish tower');
+    }
+    const f = add(parts, H, 0);
+    for (const q of [-1, 1]) {
+      const x = q * (W + 0.75);
+      show(tall, 1.9, 4.75, f, x, 2.72, -0.87, Math.PI);
+      show(tall, 1.9, 4.75, f, x, 2.72, 0.87, 0);
+    }
+    const far = A.s + A.r + 7,
+      big = add(
+        [
+          box(9.4, 5, 0.4, 0, 5, 0, '#1d2326'),
+          box(0.35, 5, 0.35, -4, 2.5, 0.2, '#8d9599'),
+          box(0.35, 5, 0.35, 4, 2.5, 0.2, '#8d9599'),
+        ],
+        far,
+        0,
+      );
+    show(wide, 9, 4.5, big, 0, 5, -0.22, Math.PI);
+    ['#2f4fa3', '#241d3d', '#dc4a38', '#2f4fa3', '#241d3d', '#3c7f8c'].forEach((c, i) => {
+      const a = (i < 3 ? 1 : -1) * (0.75 + (i % 3) * 0.55),
+        e = A.r + 8.5,
+        roof = new THREE.ConeGeometry(2.5, 1.2, 4)
+          .toNonIndexed()
+          .rotateY(Math.PI / 4)
+          .translate(0, 2.9, 0),
+        col = new THREE.Color(c),
+        n = roof.attributes.position.count,
+        rgb = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) col.toArray(rgb, k * 3);
+      roof.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      const like = box(0.08, 2.3, 0.08, 1.6, 1.15, 1.6, '#c9ced1');
+      for (const k of Object.keys(roof.attributes)) if (!like.attributes[k]) roof.deleteAttribute(k);
+      add(
+        [
+          roof,
+          like,
+          box(0.08, 2.3, 0.08, -1.6, 1.15, 1.6, '#c9ced1'),
+          box(0.08, 2.3, 0.08, 1.6, 1.15, -1.6, '#c9ced1'),
+          box(0.08, 2.3, 0.08, -1.6, 1.15, -1.6, '#c9ced1'),
+        ],
+        A.s + e * Math.cos(a),
+        e * Math.sin(a),
+      );
+    });
+    return f;
+  }
+  /** who the finish screens show, and a line under the name: a number, then a time */
+  bill(name, color, line) {
+    const said = [name, color, line].join('|');
+    if (!this.screens || this.billed === said) return;
+    this.billed = said;
+    for (const { c, map } of this.screens) {
+      const x = c.getContext('2d'),
+        w = c.width,
+        h = c.height,
+        tall = h > w,
+        cx = tall ? w / 2 : w * 0.25,
+        k = tall ? w / 256 : h / 420, // the size of the figure
+        top = tall ? h * 0.12 : h * 0.13;
+      const g = x.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#0f4fae');
+      g.addColorStop(1, '#0a2c7a');
+      x.fillStyle = g;
+      x.fillRect(0, 0, w, h);
+      // the rider, arms folded: helmet, shoulders, jersey in their colour
+      x.save();
+      x.translate(cx, top);
+      x.scale(k, k);
+      x.fillStyle = color;
+      x.beginPath();
+      x.moveTo(-34, 96);
+      x.quadraticCurveTo(-82, 106, -88, 170);
+      x.lineTo(-80, 236);
+      x.lineTo(-52, 246);
+      x.lineTo(-50, 330);
+      x.lineTo(50, 330);
+      x.lineTo(52, 246);
+      x.lineTo(80, 236);
+      x.lineTo(88, 170);
+      x.quadraticCurveTo(82, 106, 34, 96);
+      x.fill();
+      x.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      x.lineWidth = 7;
+      x.beginPath();
+      x.moveTo(-76, 226);
+      x.lineTo(40, 190);
+      x.moveTo(76, 226);
+      x.lineTo(-40, 190);
+      x.stroke();
+      x.fillStyle = '#f6f1e4';
+      x.beginPath();
+      x.ellipse(0, 48, 40, 50, 0, 0, Math.PI * 2);
+      x.fill();
+      x.fillStyle = '#15191b';
+      x.fillRect(-32, 34, 64, 26);
+      x.fillStyle = color;
+      x.fillRect(-46, 4, 92, 15);
+      x.restore();
+      x.fillStyle = '#fff8ea';
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      const put = (t, y, size, room) => {
+        do x.font = `800 ${size}px "Avenir Next", "Segoe UI", sans-serif`;
+        while (x.measureText(t).width > room && (size -= 2) > 10);
+        x.fillText(t, tall ? cx : w * 0.7, y);
+      };
+      if (tall) {
+        x.fillStyle = 'rgba(8, 30, 84, 0.86)';
+        x.fillRect(0, h * 0.62, w, h * 0.38);
+        x.fillStyle = '#fff8ea';
+      }
+      put(name.toUpperCase(), tall ? h * 0.71 : h * 0.4, tall ? 52 : 74, tall ? w * 0.84 : w * 0.5);
+      put(line, tall ? h * 0.81 : h * 0.62, tall ? 42 : 58, tall ? w * 0.84 : w * 0.5);
+      put('LOAM DH', tall ? h * 0.91 : h * 0.83, tall ? 24 : 30, w * 0.5);
+      const e = x.createLinearGradient(0, 0, w, h);
+      e.addColorStop(0, '#d8ff3e');
+      e.addColorStop(0.5, '#ff3f6c');
+      e.addColorStop(1, '#ff3f6c');
+      x.strokeStyle = e;
+      x.lineWidth = 16;
+      x.strokeRect(8, 8, w - 16, h - 16);
+      map.needsUpdate = true;
+    }
+  }
+  /** what the start clock shows (the countdown, then `time`, the rider's own), and the wand that swings away with the rider */
+  startClock(g, dt, time) {
+    if (!this.wand) return;
+    const k = this.clock,
+      text = g.away ? time : g.late ? 'GO' : String(Math.max(1, Math.ceil(g.left)));
+    k.lamp.emissive.set(g.open ? '#2dff5a' : '#ff2a1a');
+    this.wandAt = g.away ? Math.min(1, (this.wandAt || 0) + dt * 5) : 0;
+    this.wand.rotation.y = -1.45 * this.wandAt;
+    if (text === k.text) return;
+    k.text = text;
+    const x = k.c.getContext('2d');
+    x.fillStyle = '#101516';
+    x.fillRect(0, 0, 256, 128);
+    x.fillStyle = g.open ? '#5dff86' : '#ffb52e';
+    x.font = `700 ${text.length > 2 ? 84 : 124}px "Avenir Next", "Segoe UI", sans-serif`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(text, 128, 70, 244);
+    k.map.needsUpdate = true;
   }
   /** 0 = up, 1 = down; it falls in a fifth of a second */
   openGate(k, dt) {
@@ -1524,18 +1867,22 @@ export class World {
     const H = T.home;
     if (T.run) this._gate(add, T.course.kind === 'four');
     const W = T.width(H) + 0.9,
-      arch = add(
-        [
-          box(0.45, 4.4, 0.5, W, 2.2, 0, '#dc4a38'),
-          box(0.45, 4.4, 0.5, -W, 2.2, 0, '#dc4a38'),
-          box(W * 2 + 0.45, 0.95, 0.5, 0, 4.5, 0, '#dc4a38'),
-        ],
-        H,
-        0,
-      );
+      arch = T.arena
+        ? this._towers(add, H, W)
+        : add(
+            [
+              box(0.45, 4.4, 0.5, W, 2.2, 0, '#dc4a38'),
+              box(0.45, 4.4, 0.5, -W, 2.2, 0, '#dc4a38'),
+              box(W * 2 + 0.45, 0.95, 0.5, 0, 4.5, 0, '#dc4a38'),
+            ],
+            H,
+            0,
+          );
     const at = label(T.run ? 'finish' : 'start / finish', { w: 1024, h: 128, bg: '#dc4a38', fg: '#fff8ea', size: 88 });
-    sign(at, 7, 0.85, arch, 0, 4.5, -0.27, Math.PI);
-    sign(at, 7, 0.85, arch, 0, 4.5, 0.27);
+    if (!T.arena) {
+      sign(at, 7, 0.85, arch, 0, 4.5, -0.27, Math.PI);
+      sign(at, 7, 0.85, arch, 0, 4.5, 0.27);
+    }
     if (!T.course.kind) {
       // lights over the start, boards that count down the last metres, and a balloon you can see from across the valley
       const lamp = (c) => new THREE.MeshStandardMaterial({ color: '#15191b', emissive: c, emissiveIntensity: 0 }),
@@ -1631,6 +1978,7 @@ export class World {
     );
     bm.castShadow = true;
     this.bell.add(bm);
+    this.bell.visible = !T.arena; // nothing to hang it from between the towers
     arch.add(this.bell);
     // crash mats round the trees that stand in the trail, bright enough to see from far up the hill
     const mats = T.trunks.flatMap((o, i) => {
@@ -1665,12 +2013,12 @@ export class World {
     // tents, helpers and signs in the feed zones
     const people = (this.people = []),
       cloth = ['#dc4a38', '#efb648', '#f6f1e4', '#3c7f8c', '#2f6152', '#e08a3c', '#7a5c8e'];
-    const crowd = (s, d, face, helper, y) => {
+    const crowd = (s, d, face, helper, y, look) => {
       if (!helper && T.over(s) != null) return;
       const p = T.at(s, d);
       if (!helper && !T.free(p.x, p.z, s, 0.8)) return;
       const q = T.distGrid(p.x, p.z) > Math.abs(d) - 0.8 ? { s, d } : T.nearest(p.x, p.z);
-      if (!helper && Math.abs(q.d) < T.width(q.s) + 0.7) return;
+      if (!helper && look === undefined && Math.abs(q.d) < T.width(q.s) + 0.7) return;
       /* helpers belong right at the edge: without them the bottles would hang in the air */ if (
         y === undefined &&
         !helper &&
@@ -1681,7 +2029,7 @@ export class World {
         x: p.x,
         z: p.z,
         y: y ?? T.drawn(p.x, p.z, q),
-        rot: p.th + (face > 0 ? -Math.PI / 2 : Math.PI / 2) + (r() - 0.5) * (helper ? 0.2 : 0.5),
+        rot: (look ?? p.th + (face > 0 ? -Math.PI / 2 : Math.PI / 2)) + (r() - 0.5) * (helper ? 0.2 : 0.5),
         k: r(),
         helper,
       });
@@ -1777,6 +2125,23 @@ export class World {
         s = (T.run && i % 3 ? H - 20 : 0) - 24 + r() * (T.run ? 40 : 66);
       crowd(s, q * (T.width(s) + 1.9 + r() * 3.6), q);
     }
+    // the finish arena: people packed four deep all the way round, everyone looking in
+    if (T.arena)
+      for (const [out, full] of [
+        [2, 0.95],
+        [2.7, 0.9],
+        [3.4, 0.75],
+        [4.2, 0.5],
+      ]) {
+        const e = T.arena.r + out;
+        for (let a = -RING; a < RING; a += 0.72 / e) {
+          if (r() > full) continue;
+          const s = T.arena.s + e * Math.cos(a),
+            d = e * Math.sin(a) + (r() - 0.5) * 0.2,
+            p = T.at(s, d);
+          crowd(s, d, 1, false, undefined, Math.atan2(T.arena.x - p.x, T.arena.z - p.z));
+        }
+      }
     for (const f of T.features)
       if (['rocks', 'jump', 'double', 'drop', 'roots'].includes(f.type) && !f.light)
         for (let i = 0; i < (f.type === 'roots' ? 10 : 24); i++) {
@@ -2338,6 +2703,7 @@ export class World {
       for (const q of [-1, 1]) {
         const k = T.samp(T.k, s),
           want =
+            !(T.arena && s > T.run + 7 && s < T.arena.s + T.arena.r + 12) && // the arena has a ring of its own
             (xco
               ? noise(s / 34, q * 9) > -0.5
               : T.pegs.length
@@ -2371,6 +2737,19 @@ export class World {
           }
         last[q] = c;
       }
+    if (T.arena) {
+      let was = null;
+      for (let a = -RING, n = Math.ceil((2 * RING * T.arena.r) / 2.6), i = 0; i <= n; i++) {
+        const b = a + (2 * RING * i) / n,
+          e = T.arena.r + 0.9,
+          p = T.at(T.arena.s + e * Math.cos(b), e * Math.sin(b)),
+          y = T.drawn(p.x, p.z),
+          c = new THREE.Vector3(p.x, y + 0.85, p.z);
+        stakes.push({ x: p.x, z: p.z, y });
+        if (was) boards.push([was, c]);
+        was = c;
+      }
+    }
     this.inst(
       xco ? box(0.028, 0.74, 0.028, 0, 0.35, 0, '#2c3033') : box(0.06, 0.95, 0.06, 0, 0.47, 0, '#ffffff'),
       this.propMat,

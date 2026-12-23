@@ -206,7 +206,11 @@ export class Sound {
     lfo.connect(dep).connect(this.howl.o.frequency);
     lfo.start();
     this.real = {};
-    this.unpacked = recordings(c).then((r) => this.settle(r, play));
+    this.voice = {}; // the countdown does not wait for the rest
+    this.unpacked = recordings(c, (k, b) => k.startsWith('count') && (this.voice[k] = b)).then((r) => {
+      this.ready = true;
+      this.settle(r, play);
+    });
   }
   /** the recordings are unpacked: they take over from the made-up sounds */
   settle(r, play) {
@@ -495,6 +499,47 @@ export class Sound {
       },
       34,
     );
+  }
+  /** The start official counts: 10, 5 to 1, and 0 for "go". Said by somebody standing next to you, with the crowd a little lower under each word. Asked for before it is unpacked, it comes a moment later. False if there is no recording of it */
+  count(n, late = 0) {
+    const b = this.voice?.[`count${n}`];
+    if (!this.c || (n > 5 && n !== 10)) return false;
+    if (!b) {
+      if (this.ready) return false;
+      if (late < (n === 10 ? 3 : 0.5)) setTimeout(() => this.count(n, late + 0.05), 50);
+      return true;
+    }
+    const c = this.c,
+      t = c.currentTime,
+      s = c.createBufferSource(),
+      soft = c.createBiquadFilter(),
+      g = c.createGain(),
+      far = c.createGain(),
+      ground = c.createDelay(0.05),
+      low = c.createGain(),
+      p = c.createPanner();
+    s.buffer = b;
+    // a person at your left elbow, a step ahead: not in your ears, but out in the air with you
+    p.panningModel = 'HRTF';
+    p.refDistance = 1;
+    p.positionX.value = -1.25;
+    p.positionY.value = 0.15;
+    p.positionZ.value = -0.8;
+    soft.type = 'lowpass';
+    soft.frequency.value = 5200; // helmet over the ears
+    g.gain.value = 0.72;
+    ground.delayTime.value = 0.007; // and once more off the ground
+    low.gain.value = 0.3;
+    far.gain.value = 0.55;
+    s.connect(soft).connect(g).connect(p).connect(this.line);
+    g.connect(ground).connect(low).connect(p);
+    g.connect(far).connect(this.verb);
+    s.start(t);
+    for (const q of [this.crowd, this.fans]) {
+      q.gain.setTargetAtTime(this.fanVol * 0.45, t, 0.04);
+      q.gain.setTargetAtTime(this.fanVol, t + b.duration, 0.18);
+    }
+    return true;
   }
   /** a countdown pip */
   pip() {

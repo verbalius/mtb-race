@@ -38,6 +38,8 @@ export class Hud {
     this.msgs = [];
     this.cache = {};
     this.tips = track.course.tips ? tipsOn(track) : [];
+    this.obstacles = this.tips.filter((q) => !['start', 'sprint', 'gears', 'feed', 'brakes'].includes(q.key)); // the lessons teach the keys
+    this.dangers = this.tips.filter((q) => ['drop', 'steps', 'jump', 'double'].includes(q.key)); // worth interrupting a lesson for
     const N = track.N,
       X = track.px,
       Z = track.pz,
@@ -208,7 +210,7 @@ export class Hud {
     e.className = 'on' + (big ? ' big' : '');
   }
   /** advice on saving the legs, in every race: one line for a few seconds, and the same one not again for a while */
-  _legs(dt, r) {
+  _legs(dt, r, auto) {
     if (this.legs?.r !== r || r.time < this.legs.time) this.legs = { r, was: r.stamina, key: '', t: 0, said: {} }; // a new race
     const a = this.legs;
     a.time = r.time;
@@ -216,20 +218,49 @@ export class Hud {
     if (dt > 0) a.was += (r.stamina - a.was) * Math.min(1, dt * 0.7);
     if (a.key && a.t < 6 && !r.finished) return a.key;
     a.key = '';
-    const key = a.t > 14 || !Object.keys(a.said).length ? tiring(r, r.stamina < a.was - 4) : '';
+    const own = (k) => (auto && (k === 'drink' || k === 'eat') ? '' : k), // they are about to do that by themselves
+      key = a.t > 14 || !Object.keys(a.said).length ? own(tiring(r, r.stamina < a.was - 4)) : '';
     if (!key || r.time - (a.said[key] ?? -99) < 50) return '';
     a.said[key] = r.time;
     a.t = 0;
     return (a.key = key);
   }
-  /** what to do about the obstacle ahead (`o`: the menu options, or null outside practice), else about tired legs (`all`: the menu options, always) */
-  coach(dt, r, o, all = o) {
+  /**
+   * What to do about the obstacle ahead (`o`: the menu options, or null outside practice), else the next lesson, else about tired legs (`all`: the menu options, always).
+   * While there are lessons only the dangerous obstacles interrupt, and only once they are close; the others get their turn when the lessons are over.
+   */
+  coach(dt, r, o, all = o, tutor = null) {
     this.tipT = (this.tipT || 0) + dt;
-    const t = o && r.state !== 'service' && !r.finished ? tipAt(this.tips, r.dist < 0 ? 0 : r.s) : null,
-      save = all && !t ? this._legs(dt, r) : '',
-      text = t ? TIPS[t.key](o) : save ? SAVE[save](all) : '';
-    if (text === this.tipText || (o && this.tipText && !r.finished && this.tipT < HOLD)) return;
+    const learning = !!tutor && !tutor.over && !r.finished && !!all,
+      idle = r.state === 'service' || r.finished,
+      at =
+        o && !idle ? tipAt(learning ? this.dangers : tutor ? this.obstacles : this.tips, r.dist < 0 ? 0 : r.s) : null,
+      t = at && !(learning && at.s0 - r.s > 24) ? at : null,
+      // a tip about an obstacle is given time to be read before a lesson comes back
+      wait = learning && !t && this.tipOf === 'obstacle' && this.tipText && this.tipT < HOLD,
+      teach = learning && !t && !wait && !idle;
+    if (tutor) {
+      tutor.shown = teach;
+      tutor.step(dt, r);
+    }
+    if (wait) return;
+    const lesson = teach ? tutor.say(all) : '',
+      save = all && !t && !lesson ? this._legs(dt, r, all.feed === 'auto') : '',
+      text = t ? TIPS[t.key](o) : lesson || (save ? SAVE[save](all) : ''),
+      mark = lesson ? tutor.mark : '';
+    if (this.cache.mark !== mark) {
+      this.cache.mark = mark;
+      if (mark) $('tip').dataset.mark = mark;
+      else delete $('tip').dataset.mark;
+      $('tip').classList.toggle('well', !!lesson && tutor.well > 0);
+    }
+    if (
+      text === this.tipText ||
+      (o && !lesson && this.tipOf !== 'lesson' && this.tipText && !r.finished && this.tipT < HOLD)
+    )
+      return;
     this.tipText = text;
+    this.tipOf = t ? 'obstacle' : lesson ? 'lesson' : 'legs';
     this.tipT = 0;
     if (text) caps($('tip'), text);
     $('tip').className = text ? 'on' : '';

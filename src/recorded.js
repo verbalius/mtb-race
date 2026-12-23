@@ -10,8 +10,35 @@ import rain from './sounds/rain.mp3';
 import shot from './sounds/shot.mp3';
 import thunder from './sounds/thunder.mp3';
 import tyres from './sounds/tyres.mp3';
+import count10 from './sounds/countdown/count10.mp3';
+import count5 from './sounds/countdown/count5.mp3';
+import count4 from './sounds/countdown/count4.mp3';
+import count3 from './sounds/countdown/count3.mp3';
+import count2 from './sounds/countdown/count2.mp3';
+import count1 from './sounds/countdown/count1.mp3';
+import count0 from './sounds/countdown/count0.mp3';
 import borrowed from './borrowed.js';
-const FILES = { ...borrowed, birds, body, cheer, cowbell, horn, howl, metal, rain, shot, thunder, tyres };
+const FILES = {
+  count10,
+  count5,
+  count4,
+  count3,
+  count2,
+  count1,
+  count0,
+  ...borrowed,
+  birds,
+  body,
+  cheer,
+  cowbell,
+  horn,
+  howl,
+  metal,
+  rain,
+  shot,
+  thunder,
+  tyres,
+}; // the countdown first: it is needed first
 /** what plays round and round, and how many seconds its end melts into its beginning */
 const LOOPS = {
   birds: 1.5,
@@ -57,13 +84,14 @@ function seamless(c, b, melt) {
   return mono(c, y, R);
 }
 /** all of them, or as many as this browser can unpack */
-export async function recordings(c) {
+export async function recordings(c, each) {
   const out = {};
   await Promise.all(
     Object.entries(FILES).map(async ([k, bytes]) => {
       try {
         const b = await c.decodeAudioData(bytes.slice().buffer);
         out[k] = LOOPS[k] ? seamless(c, b, LOOPS[k]) : k === 'ratchet' ? b : tight(c, b);
+        each?.(k, out[k]);
       } catch {
         /* the made-up one stays */
       }

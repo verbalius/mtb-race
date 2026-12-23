@@ -144,6 +144,8 @@ export const LIMBS = { reach: 0.24, carry: [1.55, 2.6], kept: [0.3, 0.65], lasts
 /** best: where on a wave to press (0.5 is the crest, 1 the bottom), span: how far off still counts, gain: m/s from a perfect one, top and slow: speeds where it stops helping */
 export const PUMP = { best: 0.64, span: 0.27, gain: 0.75, cost: 1.2, top: 16, slow: 11 };
 /** from: how far out on a bank (0 the middle, 1 the rim) it starts to turn the bike back, hold: how firmly (1/s), press: how hard the rider keeps the wheels on it (m/s2) */
+/** Help on a berm for whoever plays: `turn` is the share of the bend the bike carves by itself, `line` how firmly it settles (1/s) on the good line, `at` of the way up the bank */
+export const CARVE = { turn: 0.55, line: 1.6, at: 0.35 };
 export const CRADLE = { from: 0.15, hold: 16, press: 16 };
 /** Snow and ice: `snow`, `ice` are how much grip each takes away on top of being as slippery as wet ground, `sheet` what is left on a frozen puddle, `drag` how much fresh snow holds the wheels back, `plan` how much earlier computer riders brake */
 export const FROST = { snow: 0.12, ice: 0.2, sheet: 0.3, drag: 0.014, plan: 0.3 };
@@ -988,7 +990,7 @@ export class Rider {
   }
 
   step(dt, inp, env) {
-    if (!this.finished && !this.evac) this.time += dt;
+    if (!this.finished && !this.evac && !this.inGate) this.time += dt; // inGate: still in the start gate, the clock is not running yet
     this.stateT += dt;
     this.grace -= dt;
     this.hopT = Math.max(0, (this.hopT || 0) - dt);
@@ -1582,6 +1584,7 @@ export class Rider {
         Math.min(1, 14 * dt),
       );
       this._obstacles(env);
+      this._carve(dt);
       this._cradle(dt);
     } else {
       this.v = Math.max(0, this.v + (F / M) * dt);
@@ -1960,6 +1963,22 @@ export class Rider {
       }
     }
     this._rails(env, wx, wz);
+  }
+  /** Help for whoever plays: how much of it there is right here, from 0 to 1. On a berm, both wheels down, and not while they steer out of the bend, which means they want something else. */
+  _carving() {
+    const b = this.carve ? this.t.samp(this.t.berm, this.s) : 0;
+    if (Math.abs(b) < 0.12 || this.airT > 0.1 || this.steer * -Math.sign(b) > 0.25) return 0;
+    return smooth((Math.abs(b) - 0.12) / 0.4) * smooth((this.v - 3) / 3);
+  }
+  /** The bike carves part of the bend by itself and settles on the good line, a third of the way up the bank */
+  _carve(dt) {
+    const k = this._carving(),
+      T = this.t;
+    if (!k) return;
+    const side = -Math.sign(T.samp(T.berm, this.s)),
+      goal = T.at(this.s).th + clamp((side * CARVE.at * T.width(this.s) - this.d) * 0.09, -0.25, 0.25);
+    this.yaw -= side * Math.abs(T.samp(T.k, this.s)) * this.v * CARVE.turn * k * dt;
+    this.yaw -= clamp(angDiff(this.yaw, goal), -0.35, 0.35) * CARVE.line * k * dt;
   }
   /** The banks of a downhill hold on to a bike: drift up towards the rim and the slope turns it back along the trail, instead of being a ramp into the woods. */
   _cradle(dt) {
@@ -2582,6 +2601,22 @@ function wetPlan(r, wet) {
     most = Math.min(most, Math.sqrt(T.samp(T.vlim, r.s + d) ** 2 + gain * 1.5));
   }
   return most;
+}
+/** Eats and drinks when it helps and the riding allows: before running low, on a calm piece of trail, and never so early that some is wasted. Really dry or empty, it doesn't wait for a slow moment. */
+export function nibble(r) {
+  if (r.light || r.action || r.state !== 'ride' || r.air || r.finished) return;
+  const T = r.t,
+    thirsty = r.water < 62 && r.sips,
+    hungry = r.energy < 68 && r.snacks && !(r.eatLeft > 0);
+  if (!thirsty && !hungry) return;
+  const urgent = (thirsty && r.water < 32) || (hungry && r.energy < 35),
+    busy = r.braking || r.sprinting || Math.abs(r.w || 0) > 0.35 || r.v > 9;
+  if (
+    ['rocks', 'roots', 'drop', 'steps', 'jump', 'double', 'chute'].some((k) => T.inFeature(k, r.s)) ||
+    (busy && !urgent)
+  )
+    return;
+  thirsty && (r.water < 32 || !hungry || r.water < r.energy) ? r.drink() : r.eat();
 }
 /** Inputs that ride the course sensibly. Used by the tests, the menu demo and the cool-down after the finish. */
 export function autopilot(r, env, pace = 1) {

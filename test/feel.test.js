@@ -513,10 +513,14 @@ test('downhills: riding much too fast costs falls, not a helicopter, and Mont-Sa
     [1.2, 1],
     [1.7, 7],
   ]) {
-    const r = new Rider(V, { s: 0, laps: 1, rng: makeRng(1), setup: makeSetup(bikeFor('down', {})) });
-    for (let t = 0; t < 220 && !r.finished && !r.evac; t += DT) r.step(DT, autopilot(r, D, pace), D);
-    assert.ok(r.finished && !r.evac, `pace ${pace}: airlifted at ${r.s | 0} m`);
-    assert.ok(r.crashes <= most, `pace ${pace}: ${r.crashes} falls`);
+    let falls = 0; // the average of four runs: one more or less is luck
+    for (let k = 1; k <= 4; k++) {
+      const r = new Rider(V, { s: 0, laps: 1, rng: makeRng(k), setup: makeSetup(bikeFor('down', {})) });
+      for (let t = 0; t < 220 && !r.finished && !r.evac; t += DT) r.step(DT, autopilot(r, D, pace), D);
+      assert.ok(r.finished && !r.evac, `pace ${pace}: airlifted at ${r.s | 0} m`);
+      falls += r.crashes / 4;
+    }
+    assert.ok(falls <= most, `pace ${pace}: ${falls} falls`);
   }
 });
 
