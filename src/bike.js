@@ -2967,6 +2967,10 @@ export class BikeModel {
       this.rag = new Ragdoll(this.fig, r, GEO.scale, CLIPPED(r.t.course?.kind));
       this.laid = null;
     }
+    // stopped, or nearly: one foot on the ground and the bike leaning a little that way. Rivals and friends have no say in it, so theirs goes by speed
+    const halt = on && !r.air && (r.dab ?? (r.v < 1.1 && !r.pedalling ? 1 : 0));
+    if (halt) this.dabSide = halt;
+    this.dab = lerp(this.dab || 0, halt ? 1 : 0, Math.min(1, dt * 9));
     const nod = on ? nosing(r) : 0; // tipping over the front wheel lifts the rear one, and the other way round
     root.position.set(
       r.x,
@@ -2977,7 +2981,8 @@ export class BikeModel {
       -r.pitch - r.bump * 0.04 + nod,
       r.yaw + (r.whipA || 0) * 0.12,
       on
-        ? clamp(-leant(r.lean) + going(r), -OVER.falling, OVER.falling) +
+        ? clamp(-leant(r.lean) + going(r), -OVER.falling, OVER.falling) -
+            0.13 * this.dab * (this.dabSide || 1) +
             (r.saveT > 0 ? Math.sin(r.saveT * 15) * 0.2 * smooth(r.saveT) * -(r.saveSide || 1) : 0)
         : 0,
     ); // plus the whip, and how far they are tipping over
@@ -3235,6 +3240,15 @@ export class BikeModel {
           w = Math.sin(r.stateT * 15);
         (r.body.x > 0 ? q.f0 : q.f1).add(tmp.set((r.body.x > 0 ? 1 : -1) * 0.2 * l, (0.1 + w * 0.05) * l, -0.26 * l));
       } // one foot blown off its pedal
+      if (this.dab > 0.01) {
+        const l = smooth(this.dab),
+          sd = this.dabSide || 1;
+        (sd > 0 ? q.f0 : q.f1).lerp(tmp.set(sd * 0.34, 0.11 + 0.12 * Math.sin(l * Math.PI), 0.1), l);
+        q.hip.x += sd * 0.09 * l;
+        q.hip.y -= 0.1 * l;
+        q.hip.z += 0.14 * l;
+        q.chest.x += sd * 0.03 * l;
+      } // off the saddle, a foot on the ground
       if (r.saveT > 0) {
         // fighting for it: a foot stabs at the ground, hips swing out the other way, elbows up
         const t = 1.15 - r.saveT,

@@ -194,6 +194,22 @@ function tipping(o, dt) {
   o.lop = off < 0.02 ? 0 : (o.lop || 0) * (1 - 0.4 * dt);
   o.tip = (o.tip || 0) + ((Math.sign(o.lop) || 1) * off - (o.tip || 0)) * Math.min(1, 14 * dt);
 }
+/** Keeping a bike upright. Tipping over, the rider steers to the side they are falling to, which brings the wheels back under them: `turn` how much for how far over, `most` the limit, `save` the balance a second that wins back, `home` how firmly they then return to the line they were on. `lap`, `back`: how much less a knock costs a cross-country rider and how much quicker they settle. Below `slow` (m/s) with the pedals still, a foot goes down and drags (`drag`, m/s²). Stalled on a climb steeper than `climb` for `wait` seconds, balance drains (`drain` a second) until they fall or stop pedalling and put a foot down; `shove`, `off`: the push (m/s²) and the seconds of setting off from it. */
+export const UPRIGHT = {
+  turn: 0.55,
+  most: 0.3,
+  save: 12,
+  home: 1.6,
+  lap: 0.72,
+  back: 1.35,
+  slow: 1.1,
+  drag: 1.6,
+  climb: 0.05,
+  wait: 0.7,
+  drain: 45,
+  shove: 3.5,
+  off: 0.4,
+};
 /** Balance front to back, `dive` from -1 (looped out) to 1 (over the bars). `back`: how fast it comes level by itself (1/s), `off`: extra once the brakes are let go. `brake`: the front brake with the rear wheel off the ground, a second; `rock`: a square hit, for every m/s above `from`; `land`, `tail`: coming down nose first or tail first; `flat`: hard, on the brakes; `loop`: hauling on the pedals with the front wheel light; `chute`: each m/s too many down one; `tip`: how much front braking and slope together (in g) the bike stands before it starts to go over. */
 export const NOSE = {
   back: 0.2,
@@ -892,9 +908,70 @@ export class Rider {
   /** Takes balance. `side`: which way it tips them, 1 left or -1 right; by itself, the way they are already leaning. */
   unsettle(n, side = 0) {
     if (this.grace > 0) return;
-    const by = n * (this.action ? 1.7 : 1) * this.setup.nerve;
+    const by =
+      n *
+      (this.action ? 1.7 : 1) *
+      this.setup.nerve *
+      (this.t.course.kind || this.hook ? 1 : UPRIGHT.lap) *
+      (this.dab ? 0.3 : 1);
     this.balance -= by;
     tipped(this, by, side || leaning(this));
+  }
+  /** Nearly stopped, nobody stays up on two wheels: a foot goes down, on the side they are tipping to, and stays there until they push off. Grinding to a halt on a climb with the pedals still turning, they wobble and then fall. */
+  _foot(dt, inp, contact) {
+    const T = this.t,
+      climb = (T.samp(T.py, this.s + 2) - T.samp(T.py, this.s - 1)) / 3;
+    if (this.dab && (inp.pedal || !contact || this.v > UPRIGHT.slow * 1.5)) {
+      if (inp.pedal && contact) this.setOff = UPRIGHT.off;
+      this.dab = 0;
+      this.stallT = -UPRIGHT.off;
+    } else if (!this.dab)
+      this.dab = contact && !inp.pedal && !this.hook && this.v < UPRIGHT.slow ? Math.sign(this.tip || 0) || 1 : 0;
+    if (this.dab) {
+      if (climb > -0.1) this.v = Math.max(0, this.v - UPRIGHT.drag * dt);
+      this.balance = Math.min(100, this.balance + 60 * dt);
+      this.stallT = 0;
+      return;
+    }
+    if (this.setOff > 0) {
+      this.setOff -= dt;
+      if (this.v < 1.5) this.v += (UPRIGHT.shove + G * Math.max(0, climb)) * dt;
+    }
+    const slow =
+      this.pedalling &&
+      climb > UPRIGHT.climb &&
+      this.v < UPRIGHT.slow &&
+      this.grace <= 0 &&
+      !T.inFeature('rocks', this.s) &&
+      !T.inFeature('roots', this.s); // wedged on a rock is another matter: a shove gets them over
+    this.stallT = slow ? (this.stallT || 0) + dt : Math.min(this.stallT || 0, 0);
+    this.stalled = slow && this.stallT > UPRIGHT.wait;
+    if (!this.stalled) return;
+    if (this.stallT - dt <= UPRIGHT.wait) this.emit('msg', { text: 'stalling: stop pedalling to put a foot down' });
+    const by = UPRIGHT.drain * (1.3 - this.v / UPRIGHT.slow) * dt;
+    this.balance -= by;
+    tipped(this, by, this.balance > 55 ? Math.sign(Math.sin(this.stallT * 6)) : Math.sign(this.lop || 1)); // wobbling from side to side, then over
+    if (this.help && this.balance < 35) {
+      this.dab = Math.sign(this.lop || 1);
+      this.stallT = 0;
+    }
+  }
+  /** The balancing act, which nobody has to think about: steer into the fall, then back to the line they were riding. Returns how far the bars are turned for it. Steering the other way yourself undoes it. */
+  _upright(dt, asked, contact) {
+    const tip = this.tip || 0,
+      T = this.t,
+      hands = Math.abs(asked);
+    if (hands > 0.05 || this.dab || Math.abs(T.samp(T.berm, this.s)) > 0.12) this.line = null;
+    else if (this.line == null || (Math.abs(tip) < 0.06 && Math.abs(angDiff(this.line, this.yaw)) < 0.02))
+      this.line = this.yaw;
+    if (!contact || this.hook || this.sliding || this.dab) return 0;
+    const k = smooth((this.v - 0.8) / 2) * (1 - Math.max(this.sag('front'), this.sag('rear'))), // the wheels have to be rolling for it to work, on tyres with air in them
+      against = clamp(-asked * Math.sign(tip), 0, 1);
+    if (Math.abs(tip) > 0.12) this.balance += UPRIGHT.save * Math.min(1, Math.abs(tip) * 2) * k * (1 - against) * dt;
+    const into = clamp(tip * UPRIGHT.turn, -UPRIGHT.most, UPRIGHT.most) * (1 - 0.6 * hands),
+      home =
+        this.line == null || Math.abs(tip) > 0.3 ? 0 : clamp(angDiff(this.line, this.yaw) * UPRIGHT.home, -0.25, 0.25);
+    return ((into + home) * k) / (1 + this.v / 9);
   }
   /** Whoever leaves a downhill course has to come back onto it where they left it. Cut in further down, and they are sent back there. */
   _bounds(over) {
@@ -974,6 +1051,7 @@ export class Rider {
     this.y = this.gPrev = this.t.ground(p.x, p.z, this.s);
     this.balance = 100;
     this.lop = this.tip = this.dive = 0;
+    this.line = null;
     this.hook = null;
     this.grace = 1.5;
     if (this.state === 'crash') this.state = 'ride';
@@ -1374,7 +1452,8 @@ export class Rider {
     push = (F * (1 - this.easing)) / M;
     F = 0;
     // wedged against something too steep to ride: a foot down and a shove
-    this.stuck = this.pedalling && this.v < 0.35 ? (this.stuck || 0) + dt : 0;
+    this._foot(dt, inp, contact);
+    this.stuck = this.pedalling && this.v < 0.35 && !this.stalled ? (this.stuck || 0) + dt : 0;
     if (this.stuck > 1.2) {
       this.stuck = 0.5;
       this.v = 1.9;
@@ -1481,6 +1560,7 @@ export class Rider {
       1,
     ); // dried out: slow hands and a wandering line
     this.asked = str;
+    str = clamp(str + this._upright(dt, str, contact), -1, 1);
     if (this.hook && !this.hook.front) {
       const off = knocked(this);
       this.yaw += off * 0.9 * dt; // the front is pushed off its line
@@ -1799,12 +1879,18 @@ export class Rider {
     }
     this.balance = Math.min(
       100,
-      this.balance + (this.hook || this.air ? 0 : 19 * S.steady * (this.light ? DOWN.back : 1)) * dt,
+      this.balance +
+        (this.hook || this.air || this.stalled
+          ? 0
+          : 19 * S.steady * (this.light ? DOWN.back : T.course.kind ? 1 : UPRIGHT.back)) *
+          dt,
     );
     if (this.balance <= 0) {
       const ahead = this.body && this.body.z > 0.1 && this.v > 4;
       this.fight(
-        ahead && !this.hook ? 'over the bars' : this.hook?.why || this.why || 'lost balance',
+        ahead && !this.hook
+          ? 'over the bars'
+          : this.hook?.why || (this.stalled ? 'stalled on the climb' : this.why) || 'lost balance',
         ahead && !this.hook,
         this.hook?.hard ? 1 : 0,
       );
@@ -2132,6 +2218,9 @@ export class Rider {
       this.state = 'ride';
       this.stateT = 0;
       this.balance = 100;
+      this.dab = this.stallT = this.setOff = 0;
+      this.stalled = false;
+      this.line = null;
       this.grace = 1.6;
       this.vl = 0;
       this.steer = this.w = this.slipF = this.tilt = 0;
@@ -2794,7 +2883,7 @@ export class Rival {
             CRAFT.root *
             lerp(0.4, 1.8, smooth((BARK.wet - Math.cos(r.ang)) / (BARK.wet - BARK.full))); // they ride straight on: a root lying across is easy, one at an angle is not
     if (!shock) return;
-    this.balance -= shock * (this.tired ? 1.5 : 1);
+    this.balance -= shock * (this.tired ? 1.5 : 1) * (this.t.course.kind ? 1 : UPRIGHT.lap);
     this.twitch = Math.max(this.twitch || 0, clamp(shock / 30, 0, 1));
     if (this.balance <= 0) {
       this.state = 'crash';
@@ -3098,7 +3187,7 @@ export class Rival {
       }
     } else this.hook = null;
     tipping(this, dt);
-    this.balance = Math.min(100, this.balance + (this.hook ? 0 : 9) * dt);
+    this.balance = Math.min(100, this.balance + (this.hook ? 0 : 9 * (T.course.kind ? 1 : UPRIGHT.back)) * dt);
     this.stateT += dt;
     this.bump *= 1 - 9 * dt;
     if (this.state === 'crash') {
