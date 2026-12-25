@@ -651,10 +651,21 @@ function finish() {
   $('rtitle').textContent = solo() ? 'practice done' : nth(place) + ' place';
   $('rtime').textContent = fmt(me.total) + (pb ? ' · personal best' : ` · best ${fmt(old)}`) + ` (${label})`;
   $('rows').innerHTML = table(rows);
-  $('stats').textContent =
-    `${track.run ? '' : `fastest lap ${fmt(Math.min(...me.lapTimes))} · `}${me.crashes} ${me.crashes === 1 ? 'crash' : 'crashes'} · ${me.punctures} ${me.punctures === 1 ? 'puncture' : 'punctures'}${me.chains ? ` · ${me.chains} snapped ${me.chains === 1 ? 'chain' : 'chains'}` : ''} · longest air ${me.bestAir.toFixed(1)} s`;
+  $('stats').textContent = [me.lapTimes.length > 1 ? `fastest lap ${fmt(Math.min(...me.lapTimes))}` : '', ...tally(me)]
+    .filter(Boolean)
+    .join(' · ');
 }
 
+/** how the ride went, leaving out what did not happen */
+function tally(r) {
+  const n = (k, one, many) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
+  return [
+    ...(r.crashes ? n(r.crashes, 'crash', 'crashes') : ['no crashes']),
+    ...n(r.punctures, 'puncture', 'punctures'),
+    ...n(r.chains, 'snapped chain', 'snapped chains'),
+    ...(r.bestAir >= 0.3 ? [`longest air ${r.bestAir.toFixed(1)} s`] : []),
+  ];
+}
 /** a landing nobody rides away from: the run is over, and the helicopter does the rest */
 function evacuated(e) {
   $('next').hidden = true;
@@ -667,7 +678,7 @@ function evacuated(e) {
   $('rtime').textContent = `${e.g.toFixed(1)} g landing`;
   $('rows').innerHTML = table(standings(!net?.on));
   $('stats').textContent =
-    `${Math.round(clamp(track.run - me.dist, 0, track.run))} m from the finish · ${fmt(me.time)} on the clock · ${me.crashes} ${me.crashes === 1 ? 'crash' : 'crashes'} · longest air ${me.bestAir.toFixed(1)} s`;
+    `${Math.round(clamp(track.run - me.dist, 0, track.run))} m from the finish · ${fmt(me.time)} on the clock · ${tally(me).join(' · ')}`;
 }
 /** sends a helicopter to whoever needs one, and flies the ones already out */
 function rescue(dt) {
@@ -907,30 +918,39 @@ $('modes').onclick = (e) => {
 // everything beyond the course is folded away until asked for, with a line saying what is chosen
 const NAMES = (k) => document.querySelector(`[data-opt=${k}] [value="${opts[k]}"]`)?.textContent || '';
 function folds() {
-  const on = store.get('loam.more') === '1',
+  const open = (k) => (store.get(k) ?? store.get('loam.more')) === '1',
+    more = open('loam.more'),
+    tune = open('loam.tune'),
     kind = kindOf(opts.course);
-  $('more').hidden = $('tune').hidden = !on;
-  for (const [b, t] of [
-    ['moreb', 'race'],
-    ['tuneb', 'bike'],
+  $('more').hidden = !more;
+  $('tune').hidden = !tune;
+  for (const [b, t, on] of [
+    ['moreb', 'race', more],
+    ['tuneb', 'bike', tune],
   ]) {
     $(b).setAttribute('aria-expanded', on);
     $(b).firstElementChild.textContent = `${on ? 'fewer' : 'more'} ${t} options`;
   }
-  $('moresum').textContent = on
+  $('moresum').textContent = more
     ? ''
     : [NAMES('weather'), NAMES('gears').replace(/ \(.*/, '') + ' gears', 'downhills: ' + NAMES('descents')].join(' · ');
-  $('tunesum').textContent = on
+  $('tunesum').textContent = tune
     ? ''
     : [
         kind === 'xco' ? NAMES('bike') : { four: 'enduro bike', down: 'downhill bike' }[kind],
         NAMES('front') + ' and ' + NAMES('rear') + ' tyres',
       ].join(' · ');
 }
-$('moreb').onclick = $('tuneb').onclick = () => {
-  store.set('loam.more', store.get('loam.more') === '1' ? '0' : '1');
-  folds();
-};
+for (const [b, box, key] of [
+  ['moreb', 'more', 'loam.more'],
+  ['tuneb', 'tune', 'loam.tune'],
+])
+  $(b).onclick = () => {
+    store.set('loam.tune', $('tune').hidden ? '0' : '1'); // each keeps its own state
+    store.set(key, $(box).hidden ? '1' : '0');
+    folds();
+    if (!$(box).hidden) $(b).scrollIntoView({ block: 'start', behavior: settings.shake ? 'smooth' : 'auto' }); // what has just opened comes into view
+  };
 $('new').hidden = !newHere && !!(store.get('loam.rode') || store.get('loam.opts'));
 /** straight into a race on this course */
 function rideOn(course) {
@@ -1318,6 +1338,8 @@ function sim() {
     const b = Math.ceil(count);
     count -= DT;
     const n = Math.ceil(count);
+    // cross-country: foot up on three, and everyone balances on the spot until the off
+    if (!track.course.kind) for (const r of [me, ...rivals]) r.poise = count > 0 && n <= 3 ? 3 - count + DT : 0;
     if (n !== b && n > 0 && n <= 3) {
       hud.say(String(n), true, 0.9);
       sound.play('beep');
@@ -2002,7 +2024,7 @@ function frame(dt) {
   }
   if (stage && stage.t > SHOW.card) document.body.dataset.mode = 'done';
   if (track.arena) {
-    const r = who(),
+    const r = (stage && top3[0]) || who(), // at the prize-giving it is the winner
       t = r === me && !watching ? (me.finished ? me.total : null) : r.finishTime;
     const near = mode === 'race' && r.dist > track.run - 130; // the clock runs on the screens for the last stretch
     world.bill(

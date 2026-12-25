@@ -3,6 +3,7 @@ import { store } from './store.js';
 import { ACTIONS, keys } from './keys.js';
 const $ = (id) => document.getElementById(id),
   calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export { calm }; // less movement asked for in the system settings
 const USUAL = { all: 1, crowd: 1, voices: 1, shake: !calm, blur: !calm, buzz: true };
 /** only what makes sense survives from storage */
 export function read(text) {

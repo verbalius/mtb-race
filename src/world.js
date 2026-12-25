@@ -4,7 +4,7 @@ import { hewn } from './stone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BANNER } from './courses.js';
 import { clamp, lerp, noise, makeRng, smooth, RUT, RIBS, PAD, HUT, dangerous } from './track.js';
-import { earth, rough, plants, plain, round, AIR, AHEAD } from './surface.js';
+import { earth, rough, plants, plain, printed, round, AIR, AHEAD } from './surface.js';
 import { packed } from './physics.js';
 import { TREES, TUFT, FERN, BUSH } from './flora.js';
 
@@ -1345,10 +1345,7 @@ export class World {
     const f = add(frame, S, 0),
       m = new THREE.Mesh(
         new THREE.PlaneGeometry(3.6, 0.62),
-        new THREE.MeshStandardMaterial({
-          map: label('4-cross', { bg: '#3c7f8c', fg: '#fff8ea' }),
-          side: THREE.DoubleSide,
-        }),
+        printed({ map: label('4-cross', { bg: '#3c7f8c', fg: '#fff8ea' }) }),
       );
     m.position.set(0, 3.6, -0.17);
     m.rotation.y = Math.PI;
@@ -1404,7 +1401,7 @@ export class World {
     const print = new THREE.CanvasTexture(cv);
     print.colorSpace = THREE.SRGBColorSpace;
     print.anisotropy = 4;
-    const cloth = new THREE.MeshStandardMaterial({ map: print, roughness: 0.8, side: THREE.DoubleSide }),
+    const cloth = printed({ map: print, roughness: 0.8 }),
       panel = (w, h, x, y, z, ry) => {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cloth);
         m.position.set(x, y, z);
@@ -1717,10 +1714,7 @@ export class World {
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
         g.computeVertexNormals();
-        const m = new THREE.Mesh(
-          g,
-          new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.8, ...mat }),
-        );
+        const m = new THREE.Mesh(g, printed({ map, roughness: 0.8, ...mat }));
         m.castShadow = m.receiveShadow = true;
         this.scene.add(m);
         return m;
@@ -1845,10 +1839,7 @@ export class World {
         return m;
       };
     const sign = (tex, w, h, parent, x, y, z, ry = 0) => {
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(w, h),
-        new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide }),
-      );
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), printed({ map: tex }));
       m.position.set(x, y, z);
       m.rotation.y = ry;
       parent.add(m);

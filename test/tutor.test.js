@@ -112,3 +112,15 @@ test('nibble alone: drinks when thirsty, eats when hungry, not on rocks, not whe
   r.light = true;
   assert.equal(at({ water: 10 }), '');
 });
+
+test('advice about the start gate is dropped once the rider is well away from it, even if other tips hid it', () => {
+  for (const kind of ['four', 'down']) {
+    const t = new Tutor(INTRO[kind], { gears: 'auto', feed: 'auto', brakes: 'one' });
+    t.shown = true;
+    t.step(0.1, { state: 'ride', dist: 1 });
+    assert.equal(t.lesson.key, 'gate');
+    t.shown = false;
+    t.step(0.1, { state: 'ride', dist: 30 });
+    assert.notEqual(t.lesson.key, 'gate');
+  }
+});

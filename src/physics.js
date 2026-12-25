@@ -194,7 +194,7 @@ function tipping(o, dt) {
   o.lop = off < 0.02 ? 0 : (o.lop || 0) * (1 - 0.4 * dt);
   o.tip = (o.tip || 0) + ((Math.sign(o.lop) || 1) * off - (o.tip || 0)) * Math.min(1, 14 * dt);
 }
-/** Keeping a bike upright. Tipping over, the rider steers to the side they are falling to, which brings the wheels back under them: `turn` how much for how far over, `most` the limit, `save` the balance a second that wins back, `home` how firmly they then return to the line they were on. `lap`, `back`: how much less a knock costs a cross-country rider and how much quicker they settle. Below `slow` (m/s) with the pedals still, a foot goes down and drags (`drag`, m/s²). Stalled on a climb steeper than `climb` for `wait` seconds, balance drains (`drain` a second) until they fall or stop pedalling and put a foot down; `shove`, `off`: the push (m/s²) and the seconds of setting off from it. */
+/** Keeping a bike upright. Tipping over, the rider steers to the side they are falling to, which brings the wheels back under them: `turn` how much for how far over, `most` the limit, `save` the balance a second that wins back, `home` how firmly they then return to the line they were on. `lap`, `back`: how much less a knock costs a cross-country rider and how much quicker they settle. Below `slow` (m/s) with the pedals still, they hold the brakes (`drag`, m/s²) and balance on the spot, which takes `stand` a second and more the longer it goes on. Grinding to a halt on a climb steeper than `climb` for `wait` seconds takes `drain`. Only with `foot` balance left does a foot go down, and it stays for `rest` seconds at least, until the wheels are rolling at `roll` m/s again. On a climb steeper than `cliff` there is nothing to stand on: they fall. */
 export const UPRIGHT = {
   turn: 0.55,
   most: 0.3,
@@ -204,12 +204,17 @@ export const UPRIGHT = {
   back: 1.35,
   slow: 1.1,
   drag: 1.6,
+  stand: 18,
   climb: 0.05,
   wait: 0.7,
-  drain: 45,
-  shove: 3.5,
-  off: 0.4,
+  drain: 34,
+  foot: 28,
+  rest: 0.5,
+  roll: 0.4,
+  cliff: 0.2,
 };
+/** From the legs to the ground: feet turn the cranks, the chain turns the cassette, the rear wheel pushes. `quick`: how fast the legs spin the cranks up to catch the freehub (rad/s²), which gives nothing until it bites; `press`: seconds to put full weight on a pedal from a standstill, less when rolling; `most`: the top speed of the legs (rad/s); `heave`: how much harder a rider standing on the pedals pushes to get moving; `lump`: how uneven a slow, heavy turn of the cranks is; `level`: how fast resting feet come level (1/s). */
+export const DRIVE = { quick: 70, press: 0.22, most: 15.7, heave: 1.4, lump: 0.42, level: 9 };
 /** Balance front to back, `dive` from -1 (looped out) to 1 (over the bars). `back`: how fast it comes level by itself (1/s), `off`: extra once the brakes are let go. `brake`: the front brake with the rear wheel off the ground, a second; `rock`: a square hit, for every m/s above `from`; `land`, `tail`: coming down nose first or tail first; `flat`: hard, on the brakes; `loop`: hauling on the pedals with the front wheel light; `chute`: each m/s too many down one; `tip`: how much front braking and slope together (in g) the bike stands before it starts to go over. */
 export const NOSE = {
   back: 0.2,
@@ -461,7 +466,7 @@ export class Rider {
       steer: 0,
       gear: 4,
       cadence: 0,
-      crank: 0,
+      crank: Math.PI / 2, // pedals level
       pedalling: false,
       sprinting: false,
       braking: false,
@@ -917,44 +922,66 @@ export class Rider {
     this.balance -= by;
     tipped(this, by, side || leaning(this));
   }
-  /** Nearly stopped, nobody stays up on two wheels: a foot goes down, on the side they are tipping to, and stays there until they push off. Grinding to a halt on a climb with the pedals still turning, they wobble and then fall. */
+  /** Nearly stopped, the rider balances on the spot, feet up, for as long as they can. A foot goes down only at the last moment, and comes up once the wheels are rolling again. The same when a climb brings them to a halt. */
   _foot(dt, inp, contact) {
     const T = this.t,
-      climb = (T.samp(T.py, this.s + 2) - T.samp(T.py, this.s - 1)) / 3;
-    if (this.dab && (inp.pedal || !contact || this.v > UPRIGHT.slow * 1.5)) {
-      if (inp.pedal && contact) this.setOff = UPRIGHT.off;
-      this.dab = 0;
-      this.stallT = -UPRIGHT.off;
-    } else if (!this.dab)
-      this.dab = contact && !inp.pedal && !this.hook && this.v < UPRIGHT.slow ? Math.sign(this.tip || 0) || 1 : 0;
+      climb = (T.samp(T.py, this.s + 2) - T.samp(T.py, this.s - 1)) / 3,
+      hold = () => {
+        if (climb > -0.1) this.v = Math.max(0, this.v - UPRIGHT.drag * dt);
+      };
     if (this.dab) {
-      if (climb > -0.1) this.v = Math.max(0, this.v - UPRIGHT.drag * dt);
-      this.balance = Math.min(100, this.balance + 60 * dt);
-      this.stallT = 0;
+      this.dabT += dt;
+      this.balance = Math.min(100, this.balance + 90 * dt);
+      this.poise = this.stallT = 0;
+      this.stalled = false;
+      const rolling = inp.pedal && this.v > UPRIGHT.roll && this.dabT > UPRIGHT.rest;
+      if (!contact || rolling || this.v > UPRIGHT.slow * 1.5) this.dab = 0;
+      else if (!inp.pedal) hold();
       return;
     }
-    if (this.setOff > 0) {
-      this.setOff -= dt;
-      if (this.v < 1.5) this.v += (UPRIGHT.shove + G * Math.max(0, climb)) * dt;
-    }
-    const slow =
+    const slow = contact && !this.hook && this.v < UPRIGHT.slow;
+    this.poise = slow && !inp.pedal ? (this.poise || 0) + dt : 0;
+    const grinding =
+      slow &&
       this.pedalling &&
       climb > UPRIGHT.climb &&
-      this.v < UPRIGHT.slow &&
       this.grace <= 0 &&
       !T.inFeature('rocks', this.s) &&
       !T.inFeature('roots', this.s); // wedged on a rock is another matter: a shove gets them over
-    this.stallT = slow ? (this.stallT || 0) + dt : Math.min(this.stallT || 0, 0);
-    this.stalled = slow && this.stallT > UPRIGHT.wait;
-    if (!this.stalled) return;
-    if (this.stallT - dt <= UPRIGHT.wait) this.emit('msg', { text: 'stalling: stop pedalling to put a foot down' });
-    const by = UPRIGHT.drain * (1.3 - this.v / UPRIGHT.slow) * dt;
-    this.balance -= by;
-    tipped(this, by, this.balance > 55 ? Math.sign(Math.sin(this.stallT * 6)) : Math.sign(this.lop || 1)); // wobbling from side to side, then over
-    if (this.help && this.balance < 35) {
-      this.dab = Math.sign(this.lop || 1);
-      this.stallT = 0;
+    this.stallT = grinding ? (this.stallT || 0) + dt : 0;
+    this.stalled = this.stallT > UPRIGHT.wait;
+    let by = 0;
+    if (this.poise) {
+      hold();
+      by = UPRIGHT.stand * (0.6 + this.poise * 0.5) * dt;
+    } else if (this.stalled) {
+      if (this.stallT - dt <= UPRIGHT.wait) this.emit('msg', { text: 'stalling: shift to an easier gear' });
+      by = UPRIGHT.drain * (1.3 - this.v / UPRIGHT.slow) * dt;
     }
+    if (!by) return;
+    this.balance -= by;
+    const t = this.poise || this.stallT;
+    tipped(this, by * 3, this.balance > 45 ? Math.sign(Math.sin(t * 5)) : Math.sign(this.lop || 1)); // rocking from side to side, then over
+    if (this.balance < UPRIGHT.foot && (this.poise || climb < UPRIGHT.cliff)) {
+      this.dab = Math.sign(this.lop || 1);
+      this.dabT = this.poise = this.stallT = 0;
+      this.stalled = false;
+    }
+  }
+  /** The legs, the freehub and the chain. Returns what reaches the rear wheel, in newtons: nothing until the cranks have caught up with it, and then only as much as the leg going down gives. `rim`: how fast the wheel turns, `dev`: metres for one turn of the cranks, `P`: watts */
+  _drive(dt, rim, dev, P) {
+    const turn = (Math.PI * 2) / dev,
+      want = Math.min(rim * turn, DRIVE.most);
+    this.legs = Math.min(want, (this.legs ?? want) + DRIVE.quick * dt);
+    this.crank += this.legs * dt;
+    const caught = this.legs >= rim * turn - 1e-6;
+    if (caught) this.press = Math.min(1, (this.press || 0) + dt / (DRIVE.press * (1 - 0.6 * smooth(this.v / 4))));
+    if (!caught) return 0;
+    const slow = clamp(1 - this.v / 1.8, 0, 1),
+      lump = lerp(this.sprinting ? 0.3 : 0.22, DRIVE.lump, slow);
+    let F = Math.min((P * pedalShape((rim / dev) * 60)) / Math.max(rim, 0.025 * dev), 620);
+    if (this.gear <= firstGear(this)) F *= 1 + DRIVE.heave * slow; // standing on the pedals to get moving
+    return F * this.press * (1 - lump * Math.cos(this.crank * 2)); // two pushes per turn, two dead spots
   }
   /** The balancing act, which nobody has to think about: steer into the fall, then back to the line they were riding. Returns how far the bars are turned for it. Steering the other way yourself undoes it. */
   _upright(dt, asked, contact) {
@@ -1439,22 +1466,26 @@ export class Rider {
         (this.sprinting ? 2 * S.sprint : 1) *
         (this.action ? 0.6 : 1);
       P = Math.max(P * (1 - 0.72 * this.parched), POWER * 0.19);
-      F = Math.min((P * pedalShape((rim / dev) * 60)) / Math.max(rim, 0.025 * dev), 620);
-      if (this.v > 0.8) F *= 1 - (this.sprinting ? 0.3 : 0.22) * Math.cos(this.crank * 2); // two pushes per turn, two dead spots
-      if (this.gear <= firstGear(this)) F *= 1 + 1.4 * clamp(1 - this.v / 1.8, 0, 1); // standing on the pedals to get moving
+      F = this._drive(dt, rim, dev, P);
       this.stamina -=
         (LEGS.pedal * Math.pow(clamp(cad / 88, 0.45, 1.5), 1.4) + // light gear, fast legs: the heart and lungs pay
           (this.sprinting ? LEGS.sprint : 0)) *
         dt;
-      this.crank += (Math.min(cad, 150) / 60) * Math.PI * 2 * dt;
       if (this.sprinting) this.unsettle(3 * dt * (off ? 3 : 1));
+    } else {
+      // the freehub ticks over: the cranks stop, and the feet come level
+      this.legs = Math.max(0, (this.legs || 0) - DRIVE.quick * dt);
+      this.press = Math.max(0, (this.press || 0) - dt / DRIVE.press);
+      this.crank +=
+        (Math.atan2(-Math.sin(2 * this.crank), -Math.cos(2 * this.crank)) / -2) * Math.min(1, DRIVE.level * dt);
     }
     push = (F * (1 - this.easing)) / M;
     F = 0;
     // wedged against something too steep to ride: a foot down and a shove
     this._foot(dt, inp, contact);
     this.stuck = this.pedalling && this.v < 0.35 && !this.stalled ? (this.stuck || 0) + dt : 0;
-    if (this.stuck > 1.2) {
+    if (this.stuck > (this.dab ? 0.6 : 1.2)) {
+      // a foot is on the ground by now, and shoves
       this.stuck = 0.5;
       this.v = 1.9;
       this.yaw += clamp(angDiff(T.at(this.s).th, this.yaw), -0.3, 0.3);
@@ -1880,7 +1911,7 @@ export class Rider {
     this.balance = Math.min(
       100,
       this.balance +
-        (this.hook || this.air || this.stalled
+        (this.hook || this.air || this.stalled || this.poise
           ? 0
           : 19 * S.steady * (this.light ? DOWN.back : T.course.kind ? 1 : UPRIGHT.back)) *
           dt,
@@ -2218,7 +2249,7 @@ export class Rider {
       this.state = 'ride';
       this.stateT = 0;
       this.balance = 100;
-      this.dab = this.stallT = this.setOff = 0;
+      this.dab = this.stallT = this.poise = this.legs = this.press = 0;
       this.stalled = false;
       this.line = null;
       this.grace = 1.6;
@@ -3239,7 +3270,9 @@ export class Rival {
           this.fallSide = this.rng() < 0.5 ? -1 : 1;
         }
       }
-      if (this.pedalling) this.crank += (this.sprinting ? 12 : this.tired ? 7 : 9.2) * dt;
+      // their legs turn no faster than the wheel lets them in the easiest gear
+      if (this.pedalling)
+        this.crank += Math.min(this.sprinting ? 12 : this.tired ? 7 : 9.2, (this.v / GEARS[0]) * Math.PI * 2) * dt;
     }
     this.braking =
       this.state === 'ride' &&

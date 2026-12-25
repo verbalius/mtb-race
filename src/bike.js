@@ -2968,7 +2968,12 @@ export class BikeModel {
       this.laid = null;
     }
     // stopped, or nearly: one foot on the ground and the bike leaning a little that way. Rivals and friends have no say in it, so theirs goes by speed
-    const halt = on && !r.air && (r.dab ?? (r.v < 1.1 && !r.pedalling ? 1 : 0));
+    // Balancing on the spot comes first, feet up and level, the bars turned and the bike rocking under them
+    const poised = on && !r.air && r.poise > 0,
+      halt = on && !r.air && !poised && (r.dab ?? (r.v < 1.1 && !r.pedalling ? 1 : 0));
+    this.poise = lerp(this.poise || 0, poised ? 1 : 0, Math.min(1, dt * 7));
+    this.rock = (this.rock || (r.number || r.slot || 0) * 1.7) + dt;
+    const rock = this.poise * (Math.sin(this.rock * 2.3) + 0.5 * Math.sin(this.rock * 5.1));
     if (halt) this.dabSide = halt;
     this.dab = lerp(this.dab || 0, halt ? 1 : 0, Math.min(1, dt * 9));
     const nod = on ? nosing(r) : 0; // tipping over the front wheel lifts the rear one, and the other way round
@@ -2983,6 +2988,7 @@ export class BikeModel {
       on
         ? clamp(-leant(r.lean) + going(r), -OVER.falling, OVER.falling) -
             0.13 * this.dab * (this.dabSide || 1) +
+            0.035 * rock +
             (r.saveT > 0 ? Math.sin(r.saveT * 15) * 0.2 * smooth(r.saveT) * -(r.saveSide || 1) : 0)
         : 0,
     ); // plus the whip, and how far they are tipping over
@@ -3027,7 +3033,10 @@ export class BikeModel {
             (r.sliding === 'rear' ? Math.atan(r.vl / Math.max(r.v, 2)) * 1.2 : 0),
           -0.65,
           0.65,
-        ) - (on ? (r.whipA || 0) * 0.62 : 0);
+        ) +
+        this.poise * 0.13 +
+        rock * 0.07 -
+        (on ? (r.whipA || 0) * 0.62 : 0);
     this.turn = lerp(
       this.turn,
       bars + (on ? knocked(r) * 1.1 : 0) + (on ? Math.sin(r.stateT * 34) * 0.32 * (r.twitch || 0) : 0),
@@ -3108,7 +3117,7 @@ export class BikeModel {
         ? POSES.foot
         : r.sprinting
           ? POSES.stand
-          : rough || (!r.pedalling && r.v > 5) || r.pitch < -0.13 || this.build === 'dh'
+          : rough || poised || (!r.pedalling && r.v > 5) || r.pitch < -0.13 || this.build === 'dh'
             ? POSES.attack
             : POSES.seated; // a downhill saddle is too low to pedal from
     q.hip.copy(pose.hip);
@@ -3154,7 +3163,7 @@ export class BikeModel {
     q.chest.y -= this.crouch;
     q.head.y -= this.crouch;
     // Coasting: pedals level, left foot forward. The further the bike leans into a turn, the lower the outside foot goes and the higher the inside one comes, clear of the ground. Back on the power, the feet catch up with the cranks.
-    this.coast = on && !r.pedalling && r.v > 2 ? (this.coast || 0) + dt : 0;
+    this.coast = on && !r.pedalling && (r.v > 2 || poised || halt) ? (this.coast || 0) + dt : 0;
     {
       const was = this.foot ?? r.crank,
         by = this.coast ? 0 : r.crank - (this.cranked ?? r.crank),

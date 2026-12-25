@@ -82,6 +82,8 @@ export const LESSONS = [
     give: 7,
   },
 ];
+/** well clear of the start gate */
+const away = (r) => r.dist > 12;
 /** what is new in the first race of each kind */
 export const INTRO = {
   xco: [
@@ -108,6 +110,7 @@ export const INTRO = {
   four: [
     {
       key: 'gate',
+      past: away,
       say: () => '4-cross: four riders, one short run. Pedal the moment the gate drops: the start decides a lot.',
       give: 7,
     },
@@ -125,6 +128,7 @@ export const INTRO = {
   down: [
     {
       key: 'gate',
+      past: away,
       say: () =>
         'The start gate counts down from ten. From five on you may go: hold [↑]. Your time starts when you cross the line.',
       give: 9,
@@ -172,9 +176,13 @@ export class Tutor {
   did(action) {
     if (this.shown) this.keys.add(action);
   }
-  /** Only what is on the screen counts: a lesson hidden behind a tip about an obstacle waits. */
+  /** Advice whose moment is over is dropped (`past`). Otherwise only what is on the screen counts: a lesson hidden behind a tip about an obstacle waits. */
   step(dt, r) {
-    const l = this.lesson;
+    let l = this.lesson;
+    if (l?.past?.(r)) {
+      this._next(this.i + 1);
+      l = this.lesson;
+    }
     if (!l || !this.shown) return;
     if (this.well > 0) {
       if ((this.well -= dt) <= 0) this._next(this.i + 1);

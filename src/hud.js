@@ -1,6 +1,7 @@
 import { clamp, lerp } from './track.js';
 import { TIPS, HOLD, tipsOn, tipAt, SAVE, tiring } from './tips.js';
 import { keys } from './keys.js';
+import { calm } from './settings.js';
 import { mendTime, HEART, gearsOf } from './physics.js';
 const PW = 230; // width of the elevation graph beside the map
 const $ = (id) => document.getElementById(id);
@@ -203,11 +204,33 @@ export class Hud {
       }),
     );
   }
+  /** a number that has just changed jumps a little, in a colour that says whether that is good */
+  _pop(id, color) {
+    $(id).animate?.(
+      [
+        { transform: calm ? 'none' : 'scale(1.35)', color },
+        { transform: 'none', color, offset: 0.35 },
+        { transform: 'none' },
+      ],
+      { duration: 1100, easing: 'ease-out' },
+    );
+  }
   say(text, big = false, t = 2.4) {
     this.msg = { text, big, t };
     const e = $('msg');
     caps(e, text);
     e.className = 'on' + (big ? ' big' : '');
+    if (big && !calm)
+      e.animate?.(
+        [
+          { transform: 'scale(1.5)', opacity: 0 },
+          { transform: 'none', opacity: 1 },
+        ],
+        {
+          duration: 170,
+          easing: 'ease-out',
+        },
+      );
   }
   /** advice on saving the legs, in every race: one line for a few seconds, and the same one not again for a while */
   _legs(dt, r, auto) {
@@ -271,6 +294,8 @@ export class Hud {
       this.msg = null;
     }
     const { place, field, gap } = race;
+    if (this.place && place !== this.place && r.dist > 20) this._pop('pos', place < this.place ? '#9bdc86' : '#ff9a86');
+    this.place = place;
     this.txt('pos', String(place));
     this.txt('field', '/' + field);
     this.txt(
@@ -336,11 +361,13 @@ export class Hud {
                           : `${Math.round(cad)} rpm`;
     this.txt('cadence', hint); // gear gauge: where this gear puts the legs at this speed. Middle: comfortable. Left: too easy, spinning out. Right: too hard, grinding.
     const legs = (Math.max(r.v, 1.9) / G[r.gear]) * 60,
-      want = clamp(legs > 88 ? 0.5 - (legs - 88) / 80 : 0.5 + (88 - legs) / 96, 0.02, 0.98);
+      idle = r.v < 0.8 && !r.pedalling, // standing still, no gear is too hard
+      want = idle ? 0.5 : clamp(legs > 88 ? 0.5 - (legs - 88) / 80 : 0.5 + (88 - legs) / 96, 0.02, 0.98);
     this.needle = lerp(this.needle ?? 0.5, want, Math.min(1, dt * 9));
     $('needle').style.left = (this.needle * 100).toFixed(1) + '%';
-    if (this.cache.gg !== (r.state === 'ride')) {
-      this.cache.gg = r.state === 'ride';
+    const live = r.state === 'ride' && !idle;
+    if (this.cache.gg !== live) {
+      this.cache.gg = live;
       $('gauge').style.opacity = this.cache.gg ? 1 : 0.35;
     }
     $('cadence').classList.toggle(

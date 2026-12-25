@@ -538,9 +538,21 @@ export function plants(fade, path, open) {
     normal: 'normal = normalize(vNormal + .55 * (viewMatrix * vec4(uSun, 0.)).xyz);', // light comes through leaves, so their far side is never flat dark
     end: fade
       ? `if (uOpen > 0.) { float keep = 1.; for (int i = 0; i < ${AHEAD}; i++) { vec3 p = uPath[i]; if (p.z > -1.) continue; float r = length(vFadeP.xy / -vFadeP.z - p.xy / -p.z) * -p.z; keep = min(keep, max(smoothstep(2.4, 4.2, r), smoothstep(.8, .97, vFadeP.z / p.z))); } vec2 q = mod(floor(gl_FragCoord.xy), 4.); if (keep <= mod(q.x * 5. + q.y * 9. + floor(q.y * .5) * 2., 16.) / 16. + .03) discard; }
-      float ahead = uFade.z - vFadeP.z; if (ahead < 1.) { float r = length(vFadeP.xy / -vFadeP.z - uFade.xy / -uFade.z) * -uFade.z, keep = max(smoothstep(1.2, 2.6, r), smoothstep(.72, .95, vFadeP.z / uFade.z)) * smoothstep(.5, 1.6, -vFadeP.z); vec2 q = mod(floor(gl_FragCoord.xy), 4.); if (keep <= mod(q.x * 5. + q.y * 9. + floor(q.y * .5) * 2., 16.) / 16. + .03) discard; }`
+      float ahead = uFade.z - vFadeP.z; if (ahead < 1.) { float r = length(vFadeP.xy / -vFadeP.z - uFade.xy / -uFade.z) * -uFade.z, keep = max(smoothstep(1.2, 2.6, r), smoothstep(.72, .95, vFadeP.z / uFade.z)) * smoothstep(5.6, 6.4, -vFadeP.z); vec2 q = mod(floor(gl_FragCoord.xy), 4.); if (keep <= mod(q.x * 5. + q.y * 9. + floor(q.y * .5) * 2., 16.) / 16. + .03) discard; }`
       : '',
   });
+}
+/** Printed cloth and boards seen from both sides: the back is printed too, so its words are not back to front. The print has to fill the picture from edge to edge */
+export function printed(o) {
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o });
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(
+      '#include <map_fragment>',
+      'diffuseColor *= texture2D(map, gl_FrontFacing ? vMapUv : vec2(1. - vMapUv.x, vMapUv.y));',
+    );
+  };
+  m.customProgramCacheKey = () => 'printed';
+  return m;
 }
 /** painted wood, plastic, cloth, metal: anything plain. `kit` guesses gloss from the paint: black is rubber or carbon, bare grey is metal, colours are lacquer */
 export function plain({ gloss = 0, kit = false, folds = 0, ...o } = {}) {

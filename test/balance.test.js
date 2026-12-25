@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COURSES } from '../src/courses.js';
 import { Track } from '../src/track.js';
-import { Rider, DT } from '../src/physics.js';
+import { Rider, DT, UPRIGHT, GEARS } from '../src/physics.js';
 
 const ENV = { wet: 0, heat: 0, grip: 1, vis: 1 },
   xc = Object.values(COURSES).find((c) => !c.kind && !c.tips),
@@ -37,13 +37,38 @@ const ride = (r, time, inp = {}, each) => {
   return r;
 };
 
-test('balance: coasting to a halt puts a foot down, and pedalling takes it up again', () => {
-  const r = ride(at(flat, 1.5), 3);
+test('balance: coasting to a halt they balance on the spot, and a foot goes down only at the last moment', () => {
+  const r = ride(at(flat, 1.2), 2);
+  assert.ok(r.v < 0.1, `still rolling at ${r.v.toFixed(2)} m/s`);
+  assert.ok(r.poise > 0 && !r.dab, 'a foot down already');
+  assert.ok(r.balance < 90 && r.balance > UPRIGHT.foot, `balance ${r.balance.toFixed(0)}`);
+  ride(r, 3);
   assert.ok(r.dab, 'no foot down');
-  assert.equal(r.v, 0);
   assert.equal(r.crashes, 0);
   ride(r, 2, { pedal: true });
   assert.ok(!r.dab && r.v > 1.5, `still at ${r.v.toFixed(1)} m/s`);
+});
+
+test('drive: from a standstill the bike goes exactly as far as the cranks have turned the wheel', () => {
+  const r = at(flat, 0),
+    crank = r.crank;
+  r.gear = 2;
+  let far = 0;
+  ride(r, 1.5, { pedal: true }, (q) => (far += q.v * DT));
+  const turned = ((r.crank - crank) / (Math.PI * 2)) * GEARS[2];
+  assert.ok(far > 1, `only ${far.toFixed(2)} m`);
+  assert.ok(Math.abs(turned - far) < 0.12 * far, `rode ${far.toFixed(2)} m on ${turned.toFixed(2)} m of pedalling`);
+});
+
+test('drive: after coasting nothing pushes until the cranks have caught up with the wheel', () => {
+  const r = ride(at(flat, 6), 0.5);
+  assert.equal(r.legs, 0);
+  const v = r.v;
+  r.step(DT, { pedal: true }, ENV);
+  assert.ok(r.legs > 0 && r.press === 0 && r.v <= v, 'pushed before the freehub bit');
+  ride(r, 0.4, { pedal: true });
+  assert.ok(r.press > 0.9);
+  assert.ok(Math.abs(r.legs - (r.v / GEARS[r.gear]) * Math.PI * 2) < 0.3, 'cranks and wheel out of step');
 });
 
 test('balance: the bars turn to the side the rider is falling to', () => {
@@ -82,18 +107,28 @@ const spent = (r) => {
   r.v = Math.min(r.v, 0.3);
   r.stuck = 0;
 };
-test('balance: stalling on a climb ends in a fall, unless a foot goes down', () => {
+test('balance: stalling on a climb they fight to stay up, and save it with a foot at the last moment', () => {
+  const r = ride(at(steep, 0.3), 1.6, { pedal: true }, spent);
+  assert.ok(r.balance < 90 && !r.dab, 'not even a wobble');
+  let down = null;
+  ride(r, 4, { pedal: true }, (q) => {
+    if (!down) spent(q);
+    if (q.dab && !down) down = q.balance;
+  });
+  assert.ok(down != null && down < UPRIGHT.foot + 5, `foot down at ${down}`);
+  assert.equal(r.crashes, 0);
+  assert.ok(r.v > 0.8, `cannot set off again: ${r.v.toFixed(2)} m/s`);
+});
+
+test('balance: stalling where it is too steep to stand ends in a fall', () => {
+  const was = UPRIGHT.cliff;
+  UPRIGHT.cliff = 0;
   let why;
   const r = ride(at(steep, 0.3), 8, { pedal: true }, (q) => {
     spent(q);
     why = q.events.find((e) => e.type === 'crash')?.why;
   });
+  UPRIGHT.cliff = was;
   assert.equal(r.crashes, 1);
   assert.equal(why, 'stalled on the climb');
-  const w = ride(at(steep, 0.3), 1.6, { pedal: true }, spent);
-  assert.ok(w.balance < 90, 'not even a wobble');
-  ride(w, 3);
-  assert.ok(w.dab && w.crashes === 0 && w.balance > 95);
-  ride(w, 1.5, { pedal: true });
-  assert.ok(w.v > 0.8, `cannot set off again: ${w.v.toFixed(2)} m/s`);
 });

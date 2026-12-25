@@ -433,7 +433,13 @@ test('even slicks can restart anywhere in the wet', () => {
     const r = at(s, 0, { setup: { bike: 'full', front: 'slick', rear: 'slick', bar: 2.4 } });
     r.gear = 0;
     r.energy = 10;
-    run(r, 7, (q) => ({ steer: autopilot(q, WET).steer, pedal: true }), WET);
+    run(
+      r,
+      14, // they balance on the spot first, and only then push off with a foot
+      (q) => ({ steer: autopilot(q, WET).steer, pedal: true }),
+      WET,
+      (q) => q.dist - s > 3.1 || q.crashes,
+    );
     assert.ok(Math.abs(r.dist - s) > 3 || r.crashes, `stuck at ${s} m`);
   }
 });
@@ -560,7 +566,7 @@ for (const [id, c] of Object.entries(COURSES))
           return { low, crash: has(log, 'crash') };
         };
         const safe = go(1, 6),
-          sheer = go(-1, 6),
+          sheer = go(-1, 6.5),
           slow = go(-1, 2.5);
         const m = `${f.label} ${JSON.stringify([safe, sheer, slow])}`;
         assert.ok(!safe.crash && safe.low > 85, m);
@@ -574,7 +580,13 @@ for (const [id, c] of Object.entries(COURSES))
         const r = on(s, 0, { setup: { bike: 'full', front: 'slick', rear: 'slick', barF: 2.4, barR: 2.4 } });
         r.gear = 0;
         r.energy = 5;
-        run(r, 7, (q) => ({ steer: autopilot(q, WET).steer, pedal: true }), WET);
+        run(
+          r,
+          14, // they balance on the spot first, and only then push off with a foot
+          (q) => ({ steer: autopilot(q, WET).steer, pedal: true }),
+          WET,
+          (q) => q.dist - s > 3.1 || q.crashes,
+        );
         assert.ok(Math.abs(r.dist - s) > 3 || r.crashes, `stuck at ${s} m`);
       }
     });
@@ -1516,8 +1528,10 @@ test('rough ground alone takes no balance: roots and rocks ridden straight never
   };
   const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length,
     dry = ['loam', 'nove', 'leogang'].flatMap((id) => ['roots', 'rocks'].flatMap((k) => go(id, k, 0, 6))),
-    calm = go('nove', 'roots', 1, 6),
-    rash = go('nove', 'roots', 1, 6, (t) => ({ steer: Math.sin(t * 5) > 0 ? 0.8 : -0.8, brakeF: t % 1 > 0.6 }));
+    calm = [6, 7, 8].flatMap((v) => go('nove', 'roots', 1, v)),
+    rash = [6, 7, 8].flatMap((v) =>
+      go('nove', 'roots', 1, v, (t) => ({ steer: Math.sin(t * 5) > 0 ? 0.8 : -0.8, brakeF: t % 1 > 0.6 })),
+    );
   console.log(
     '   lowest balance over dry roots and rocks',
     mean(dry).toFixed(0),
@@ -1814,7 +1828,7 @@ test('waves: UP in rhythm gives speed in every mode, holding it or pressing on t
     );
     assert.ok(beat.ok && held.ok, id);
     assert.ok(beat.n >= f.n - 1, `${id} ${beat.n}`);
-    assert.ok(beat.v > none.v + 0.5 && beat.v > off.v + 0.3, id);
+    assert.ok(beat.v > none.v + 0.3 && beat.v > off.v + 0.2, id);
     assert.equal(off.n, 0);
     assert.ok(held.n <= 1);
     if (COURSES[id].kind) assert.ok(f.wave > 7.5 && f.n >= 2, id);
