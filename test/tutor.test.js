@@ -56,7 +56,7 @@ test('every key in a lesson follows the player’s own keys', () => {
       { brakes: 'two', feed: 'auto' },
     ])
       for (const [, t] of l.say(o).matchAll(/\[(.+?)\]/g)) assert.notEqual(k.token(t), t, `${t} in ${l.key}`);
-  assert.deepEqual(Object.keys(INTRO).sort(), ['down', 'four', 'xco']);
+  assert.deepEqual(Object.keys(INTRO).sort(), ['down', 'enduro', 'four', 'xco']);
 });
 test('automatic food and water: a whole race without a key, never dry and never wasted', () => {
   const run = (auto) => {
@@ -80,7 +80,12 @@ test('automatic food and water: a whole race without a key, never dry and never 
 test('nibble alone: drinks when thirsty, eats when hungry, not on rocks, not when full', () => {
   const T = new Track(COURSES.loam),
     r = new Rider(T, 2),
-    calm = [...Array(400).keys()].map((i) => i * 5).find((s) => !T.features.some((f) => s > f.s0 - 5 && s < f.s1 + 5)),
+    slope = (s) => (T.samp(T.py, s + 4) - T.samp(T.py, s - 3)) / 7,
+    free = [...Array(400).keys()]
+      .map((i) => i * 5)
+      .filter((s) => s < T.L && !T.features.some((f) => s > f.s0 - 5 && s < f.s1 + 5)),
+    calm = free.find((s) => slope(s) > 0.04),
+    down = free.find((s) => slope(s) < -0.05),
     at = (o) => {
       Object.assign(
         r,
@@ -107,6 +112,7 @@ test('nibble alone: drinks when thirsty, eats when hungry, not on rocks, not whe
   assert.equal(at({ energy: 50, eatLeft: 10 }), '', 'still chewing');
   assert.equal(at({ water: 50, sprinting: true }), '', 'can wait');
   assert.equal(at({ water: 20, sprinting: true }), 'drink', 'cannot wait');
+  assert.equal(at({ water: 20, energy: 20, s: down }), '', 'never downhill');
   const f = T.features.find((q) => q.type === 'rocks');
   assert.equal(at({ water: 20, s: (f.s0 + f.s1) / 2 }), '');
   r.light = true;

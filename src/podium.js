@@ -142,7 +142,7 @@ export class Podium {
           hat: true,
           who: whoIs(top[i].name === 'you' ? '' : top[i].name),
           bareheaded: i === 1 && whoIs(top[i].name) % 1 < 0.7,
-          kit: { down: 'dh', four: 'enduro' }[track.course.kind] || 'race',
+          kit: { down: 'dh', four: 'enduro', enduro: 'enduro' }[track.course.kind] || 'race',
         }),
       };
     });

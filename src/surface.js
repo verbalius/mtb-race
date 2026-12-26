@@ -497,17 +497,20 @@ export function earth({ dirt, turf, woods = false }) {
       vec3 bent = normalize(gn + vec3(slope.x, 0., slope.y) * sharp); if (stony > .02) bent = normalize(mix(bent, triBump(tRock, vW, gn, .33, .9), stony)); ${TURN}`,
   });
 }
-/** rock, bark and roots: the surface is wrapped round the shape from all sides. moss: how much grows on top */
-export function rough(tex, { scale = 0.5, bump = 1, moss = 0, side = THREE.FrontSide, dull = 0.9 } = {}) {
+/** rock, bark and roots: the surface is wrapped round the shape from all sides. moss: how much grows on top. fade: trunks between the camera and the rider open up, wide enough to see the trail as well */
+export function rough(tex, { scale = 0.5, bump = 1, moss = 0, side = THREE.FrontSide, dull = 0.9, fade = null } = {}) {
   const T = textures(),
     m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: dull, side });
-  return hook(m, ['rough', tex, scale, bump, moss].join(), {
-    uniforms: { tMap: { value: T[tex] }, tMoss: { value: T.turf } },
-    head: `uniform sampler2D tMap, tMoss; ${TRI}`,
+  return hook(m, ['rough', tex, scale, bump, moss, !!fade].join(), {
+    uniforms: { tMap: { value: T[tex] }, tMoss: { value: T.turf }, ...(fade ? { uFade: fade } : {}) },
+    head: `uniform sampler2D tMap, tMoss; ${fade ? 'uniform vec3 uFade; ' : ''}${TRI}`,
     color: `vec3 rn = normalize(vWN); vec4 rt = tri(tMap, vW, rn, ${scale.toFixed(3)}) * .6 + tri(tMap, vW, rn, ${(scale * 3.1).toFixed(3)}) * .4; diffuseColor.rgb *= mix(.4, 1.6, rt.a);
       ${moss ? `float green = smoothstep(.55, .9, rn.y + (rt.b - .5) * 1.1) * ${moss.toFixed(2)} * smoothstep(.38, .6, texture2D(tMap, vW.xz * .07).b); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.055, .085, .02) * mix(.5, 1.7, texture2D(tMoss, vW.xz * 1.3).a), green);` : ''} diffuseColor.rgb *= 1. - .42 * uWet; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76, .82, .9), max(uSnow * smoothstep(.35, .7, rn.y + (rt.b - .5) * .5 - .35 * (1. - uSnow)), uIce * .16));`,
     rough: 'roughnessFactor = mix(roughnessFactor, .32, uWet * .85);',
     normal: `vec3 bent = triBump(tMap, vW, rn, ${scale.toFixed(3)}, ${bump.toFixed(2)}); bent = normalize(bent + (triBump(tMap, vW, rn, ${(scale * 3.1).toFixed(3)}, ${(bump * 0.6).toFixed(2)}) - rn)); ${TURN}`,
+    end: fade
+      ? `{ vec3 at = (viewMatrix * vec4(vW, 1.)).xyz; if (uFade.z < 0. && at.z > uFade.z + 1.) { float r = length(at.xy / -at.z - uFade.xy / -uFade.z) * -uFade.z, keep = max(smoothstep(2.2, 3.8, r), smoothstep(.76, .95, at.z / uFade.z)); vec2 q = mod(floor(gl_FragCoord.xy), 4.); if (keep <= mod(q.x * 5. + q.y * 9. + floor(q.y * .5) * 2., 16.) / 16. + .03) discard; } }`
+      : '',
   });
 }
 /** the high camera also sees through branches over this many points of the trail ahead of the rider */

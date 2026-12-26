@@ -88,12 +88,14 @@ export const BIKES = {
     note: 'Downhill bike: 200 mm of travel front and rear, a very slack 62.5° head angle, a double-crown fork, a low saddle and thick double-wall tyres that seldom puncture. Swallows rocks and drops, hates pedalling.',
   },
 };
+/** the kinds of racing that choose the bike, and take gravity tyres */
+const GRAVITY = ['four', 'down', 'enduro'];
 /** the bike a kind of racing is ridden on, keeping the rider's pressures, and tyres from the right rack */
 export const bikeFor = (kind, o = {}) =>
-  kind === 'four' || kind === 'down'
+  GRAVITY.includes(kind)
     ? {
         ...o,
-        bike: kind === 'four' ? 'enduro' : 'dh',
+        bike: kind === 'down' ? 'dh' : 'enduro',
         post: kind === 'down' ? 'low' : 'dropper',
         front: tyreFor(kind, o.front),
         rear: tyreFor(kind, o.rear),
@@ -157,7 +159,7 @@ export const TYRES = {
 };
 /** which tyres each kind of racing chooses from, and what a tyre from the other rack is swapped for */
 export const RACK = { xco: ['slick', 'semi', 'medium', 'knobby'], gravity: ['dry', 'mixed', 'mud'] },
-  rackOf = (kind) => RACK[kind === 'four' || kind === 'down' ? 'gravity' : 'xco'];
+  rackOf = (kind) => RACK[GRAVITY.includes(kind) ? 'gravity' : 'xco'];
 const SWAP = {
   slick: 'dry',
   semi: 'mixed',
@@ -172,7 +174,7 @@ export const tyreFor = (kind, tyre, other) =>
     ? tyre
     : rackOf(kind).includes(SWAP[tyre])
       ? SWAP[tyre]
-      : other || (kind === 'four' || kind === 'down' ? 'mixed' : 'semi');
+      : other || (GRAVITY.includes(kind) ? 'mixed' : 'semi');
 export const PSI = 14.5038,
   PRESSURE = { min: 17 / PSI, max: 35 / PSI, base: 25 / PSI }; // set in whole psi
 /** Sag: how far the suspension sinks under the rider, as a share of its travel. Less is firmer and quicker, more is softer and grips better but runs out of travel sooner. `usual`: front and rear for each bike. */
@@ -198,6 +200,19 @@ export const DEFAULT = {
   shock: 'kitty',
   sagF: 0,
   sagR: 0,
+  insert: 'none',
+};
+/** Foam inside the tyre: weight, but the rim does not hit the ground and a flat can be ridden */
+export const INSERTS = {
+  none: { label: 'none', note: 'Lightest. A flat has to be fixed before you ride on.' },
+  front: { label: 'front', front: true, note: 'Adds 0.12 kg. Ride on with a flat front tyre, a little less stable.' },
+  rear: { label: 'rear', rear: true, note: 'Adds 0.15 kg. Ride on with a flat rear tyre, a little less stable.' },
+  both: {
+    label: 'both',
+    front: true,
+    rear: true,
+    note: 'Adds 0.27 kg. Ride on with any flat, a little less stable, and fix it when you like.',
+  },
 };
 /** The two makers of forks and shocks: Socks holds up better under power, Kitty swallows more of the trail */
 export const SHOCKS = {
@@ -211,7 +226,7 @@ export const POSTS = {
 };
 const RIDER = 70;
 
-function raw({ bike, front, rear, susp, barF, barR, post, shock, sagF, sagR }) {
+function raw({ bike, front, rear, susp, barF, barR, post, shock, sagF, sagR, insert }) {
   const sag = sagOf(bike, sagF, sagR),
     usual = sagOf(bike),
     softF = sag[0] - usual[0],
@@ -220,7 +235,8 @@ function raw({ bike, front, rear, susp, barF, barR, post, shock, sagF, sagR }) {
     k = SHOCKS[shock] || SHOCKS.kitty,
     u = bike === 'hardtail' ? { ...SUSP.horst, bob: 0 } : SUSP[susp] || SUSP.horst,
     f = TYRES[front] || TYRES.knobby,
-    r = TYRES[rear] || TYRES.semi;
+    r = TYRES[rear] || TYRES.semi,
+    foam = INSERTS[insert] || INSERTS.none;
   const over = (bar) => (clamp(+bar || PRESSURE.base, PRESSURE.min, PRESSURE.max) - PRESSURE.base) / 0.6,
     xf = over(barF),
     xr = over(barR),
@@ -234,14 +250,15 @@ function raw({ bike, front, rear, susp, barF, barR, post, shock, sagF, sagR }) {
       squat: bike === 'hardtail' ? 1 : l.squat * u.squat,
       rise: l.rise * u.rise,
     };
-  const flatF = (0.6 * Math.exp(-1.1 * xf)) / f.tough / (b.tough || 1),
-    flatR = (0.4 * Math.exp(-1.1 * xr)) / r.tough / (b.tough || 1); // and meets the rocks first
+  const flatF = (0.6 * Math.exp(-1.1 * xf)) / f.tough / (b.tough || 1) / (foam.front ? 1.25 : 1),
+    flatR = (0.4 * Math.exp(-1.1 * xr)) / r.tough / (b.tough || 1) / (foam.rear ? 1.25 : 1); // and meets the rocks first
   return {
     sag: bike === 'hardtail' ? [sag[0], 0.25] : sag,
     link,
     travF: b.travF,
     travR: b.travR,
-    kg: b.kg + f.kg + r.kg + u.kg + (POSTS[post] || POSTS.dropper).kg,
+    kg:
+      b.kg + f.kg + r.kg + u.kg + (POSTS[post] || POSTS.dropper).kg + (foam.front ? 0.12 : 0) + (foam.rear ? 0.15 : 0),
     power: b.power * u.power * k.power * (1 - 0.12 * softR),
     sprint: (b.sprint || 1) * u.sprint * k.sprint,
     brake: u.brake,
@@ -281,6 +298,7 @@ export function makeSetup(o = {}) {
       steady: s.steady,
       nerve: BIKES[c.bike].nerve || 1,
       frontShare: s.frontShare,
+      foam: { front: !!INSERTS[c.insert]?.front, rear: !!INSERTS[c.insert]?.rear },
       drive: {},
       lead: {},
     };

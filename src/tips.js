@@ -20,6 +20,8 @@ export const TIPS = {
   edge: () => 'Exposed ridge: a long way down on the right. Stay in the middle.',
   drop: () =>
     'Drop: the left side is a gentle ramp. For the sheer side keep your speed up, because rolling off slowly sends you over the bars.',
+  ledges: (o) =>
+    `Ledges on a climb: ${o.gears === 'auto' ? '' : 'take an easier gear with [Z] and '}keep pedalling, so that every step rolls under you.`,
   steps: (o) => `Rock steps: slow down a little with ${brake(o)} and roll down in a straight line.`,
   berms: () => 'Berms: ride up on the banked outside and they hold you through the turn.',
   brakeBumps: () => 'Braking bumps rattle the bike. Brake before them, not on them, or take the smoother side.',

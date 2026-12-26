@@ -328,7 +328,7 @@ test('supplies are collected in the feed zone', () => {
 test('rivals ride a lap at a sensible pace', () => {
   const o = [0.85, 1, 1.15].map((skill, i) => new Rival(T, { s: -3 * i, d: 0, skill, rng: () => 0.9 }));
   let t = 0;
-  while (o.some((r) => r.finishTime == null) && t < 400) {
+  while (o.some((r) => r.finishTime == null) && t < 720) {
     t += DT;
     o.forEach((r) => r.step(DT, DRY, t, 1, o));
   }
@@ -488,7 +488,7 @@ for (const [id, c] of Object.entries(COURSES))
         const r = on(0, 0);
         run(
           r,
-          400,
+          c.kind === 'enduro' ? 700 : 400, // with the climbs
           (q) => autopilot(q, env, pace),
           env,
           (q) => q.finished,
@@ -499,16 +499,24 @@ for (const [id, c] of Object.entries(COURSES))
         assert.ok(r.finished);
         assert.ok(r.crashes <= max);
         const [lo, hi] =
-          c.kind === 'down' ? [60, c.real ? 200 : 170] : c.finish ? [35, 100] : c.practice ? [70, 180] : [120, 320];
+          c.kind === 'down'
+            ? [60, c.real ? 200 : 170]
+            : c.kind === 'enduro'
+              ? [170, 370]
+              : c.finish
+                ? [35, 100]
+                : c.practice
+                  ? [70, 180]
+                  : [120, 320];
         assert.ok(r.time > lo && r.time < hi);
       }
       const o = [0.8, 1, 1.15].map((skill, i) => new Rival(V, { s: -3 * i, d: 0, skill, rng: () => 0.9 }));
       let t = 0;
-      while (o.some((r) => r.finishTime == null) && t < 400) {
+      while (o.some((r) => r.finishTime == null) && t < 720) {
         t += DT;
         o.forEach((r) => r.step(DT, DRY, t, 1, o));
       }
-      assert.ok(o.every((r) => r.finishTime < 320));
+      assert.ok(o.every((r) => r.finishTime < (c.kind === 'enduro' ? 680 : 320)));
     });
     test(`${id}: loop never crowds itself and features do not overlap the feed zones`, () => {
       for (let i = 0; i < V.N; i += 3)
@@ -540,7 +548,7 @@ for (const [id, c] of Object.entries(COURSES))
       }
       for (const z of V.zones)
         for (const f of V.features) if (f.type !== 'berms') assert.ok(f.s1 < z.s0 || f.s0 > z.s1, f.label);
-      assert.equal(new Set(V.items.map((i) => i.zone)).size, c.finish ? 0 : 2);
+      assert.equal(new Set(V.items.map((i) => i.zone)).size, c.finish && c.kind !== 'enduro' ? 0 : 2);
     });
     test(`${id}: every drop has a safe side and a costly one`, () => {
       for (const f of V.features.filter((q) => q.type === 'drop')) {
@@ -1129,8 +1137,8 @@ test('each kind of racing has its own invented start list, and people keep their
   assert.equal(fullName('Goldwater'), 'Jaxon Goldwater');
   assert.equal(fullName('Ann'), 'Ann');
   const all = Object.values(NAMES).flat();
-  assert.equal(all.length, 24);
-  assert.equal(new Set(all.map((n) => n.split(' ')[1])).size, 24);
+  assert.equal(all.length, 32);
+  assert.equal(new Set(all.map((n) => n.split(' ')[1])).size, 32);
   assert.equal(new Set(d.map((q) => q.name)).size, 8);
   assert.deepEqual(x, g);
 });
@@ -1415,7 +1423,7 @@ test('steep rock gardens on every course but 4-cross, with a clear way down, and
       const fall = (V.surf(f.s0, 0) - V.surf(f.s1, 0)) / (f.s1 - f.s0);
       assert.ok(fall > (c.kind === 'down' ? 0.38 : 0.22), `${id} ${fall}`);
       const own = V.rocks.filter((o) => V.delta(o.s, f.s0) >= -0.5 && V.delta(o.s, f.s1) < 1);
-      assert.ok(own.length > 15, `${id} ${own.length}`);
+      assert.ok(own.length > (c.kind === 'enduro' ? 9 : 15), `${id} ${own.length}`);
       for (const o of own) assert.ok(Math.abs(o.d - V.line(o.s)) - o.r > 0.15, id);
     }
     for (const f of V.features.filter((q) => q.type === 'narrow')) {
@@ -2303,7 +2311,7 @@ test('no jump on a downhill or 4-cross track is too short to land flat out', () 
 });
 test('every run starts downhill, from behind the line where the riders wait', () => {
   for (const [id, c] of Object.entries(COURSES))
-    if (c.finish) {
+    if (c.finish && c.kind !== 'enduro') {
       const V = new Track(c),
         y = (s) => V.samp(V.py, V.wrap(s));
       for (let s = -9; s < 24; s += 1.5) {
@@ -2895,7 +2903,7 @@ test('separate brakes: the front stops harder, the rear lets go in a turn, and t
     run(r, 0.9, (q) => {
       slide = Math.max(slide, Math.abs(q.vl));
       front = Math.max(front, q.slipF);
-      return { left: true, ...inp };
+      return { steer: 1, ...inp }; // full lock at once, which the arrow keys no longer give
     });
     return { slide, front };
   };

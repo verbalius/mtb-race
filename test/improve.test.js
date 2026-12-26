@@ -231,15 +231,15 @@ test('the menu has a level between normal and hard, and it is', () => {
       .replace(/\s*(<\/?)\s*/g, '$1')
       .replace(/\s+>/g, '>')
       .includes(
-        'data-opt="level"><button value="easy">easy</button><button value="normal">normal</button><button value="tough">tough</button><button value="hard">',
+        'data-opt="level"><button value="easy">easy</button><button value="medium">medium</button><button value="hard">hard</button><button value="pro">pro</button>',
       ),
   );
   for (const n of ['SKILL', 'PUNCH', 'SLOW']) {
     const L = pick(n),
       up = n === 'SLOW' ? -1 : 1;
-    for (let i = 0; i < L.normal.length; i++) {
-      assert.ok(up * L.tough[i] > up * L.normal[i], n);
-      assert.ok(up * L.tough[i] < up * L.hard[i], n);
+    for (let i = 0; i < L.medium.length; i++) {
+      assert.ok(up * L.hard[i] > up * L.medium[i], n);
+      assert.ok(up * L.hard[i] < up * L.pro[i], n);
     }
   }
 });
@@ -275,4 +275,19 @@ test('stamina: advice names the reason it is running out, and says nothing when 
   for (const gears of ['auto', 'manual'])
     for (const [k, f] of Object.entries(SAVE)) assert.ok(f({ gears, brakes: 'one' }).length < 125, k);
   assert.ok(TIPS.sprint);
+});
+
+test('4-cross: the level changes how fast the others are', async () => {
+  const { Rival, DT } = await import('../src/physics.js'),
+    { Track } = await import('../src/track.js'),
+    { COURSES } = await import('../src/courses.js'),
+    T = new Track(COURSES.fourcross),
+    time = (skill) => {
+      const r = new Rival(T, { s: -2, d: 0, skill, punch: 0.75, rng: () => 0.9 });
+      let t = 0;
+      for (; r.finishTime == null && t < 120; t += DT) r.step(DT, { wet: 0, heat: 0.5, grip: 1, vis: 1 }, t, 1, [r]);
+      return r.finishTime;
+    },
+    [easy, medium, hard, pro] = [0.62, 0.74, 0.85, 1.18].map(time);
+  assert.ok(easy > medium + 1 && medium > hard + 1 && hard > pro + 1, `${easy} ${medium} ${hard} ${pro}`);
 });

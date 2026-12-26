@@ -9,12 +9,12 @@ export const airOf = (weather, sky) => {
 };
 const base = (course, laps) => `${course === 'loam' ? '' : course + '.'}${laps}`;
 /** where times are kept: { key, old, label }. `old` holds times from before they were split up; it is only ever read */
-export function bestOf({ course, laps, descents, weather }, sky) {
+export function bestOf({ course, laps, descents, weather, dark }, sky) {
   const air = airOf(weather, sky),
     help = HELP[descents] ? descents : 'free';
   return {
-    key: air && `loam.best4.${base(course, laps)}.${help}.${air}`,
+    key: air && `loam.best4.${base(course, laps)}.${help}.${air}${dark ? '.night' : ''}`,
     old: `loam.best3.${base(course, laps)}`,
-    label: air && `${air}, ${HELP[help]}`,
+    label: air && `${dark ? 'night, ' : ''}${air}, ${HELP[help]}`,
   };
 }

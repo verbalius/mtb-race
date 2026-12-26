@@ -61,11 +61,12 @@ export const HUT = { high: 1.02, foot: 8, back: 18 };
 /** the finish arena of a downhill: how far past the line its middle is, and its radius (m) */
 export const ARENA = { ahead: 23, r: 16 };
 /** Downhill trails are raw. deep: how high the lumps stand (m), line: how much of that is left on the worn line, wild: how much rougher it is down a chute, torn: the same for the stretches where hundreds of braking wheels have dug the ground to pieces. xc: how much of all this the descents of a cross-country lap get */
-export const ROUGH = { deep: 0.185, line: 0.58, bank: 0.75, wild: 1.5, torn: 1.9, xc: 0.55 };
+export const ROUGH = { deep: 0.185, line: 0.58, bank: 0.75, wild: 1.5, torn: 1.9, xc: 0.55, enduro: 0.95 };
 /** Chutes: the hill falls away under you. drop: extra metres lost, long: over how many, least: not worth it below this, out: metres of run-out, which never tilts uphill, most: how many to a course, ledge: the step halfway down, which launches whoever comes too fast */
 export const CHUTE = {
   down: { drop: 7, least: 3.6, long: 17, out: 32, most: 5, ledge: 0.55, apart: 85 },
   xc: { drop: 4.2, least: 1.8, long: 9, out: 32, most: 3, ledge: 0.25, apart: 110 },
+  enduro: { drop: 3.2, least: 1.1, long: 7, out: 17, most: 10, ledge: 0.22, apart: 70, bend: 0.07 },
 };
 const AIR = ['slab', 'drop', 'jump', 'double', 'steps', 'rollers']; // whatever leaves the bike in the air needs clear ground after it
 export const RUT = { deep: 0.16, floor: 0.1, lip: 0.3 };
@@ -416,6 +417,8 @@ export class Track {
       range = ([a, b]) => [S(a), S(b)];
     this.run = C.finish ? S(C.finish) : 0;
     this.span = this.run ? this.run + 12 : this.L;
+    /** enduro: the timed stages, [from, to] in metres. Empty for every other course: there the clock always runs */
+    this.stages = (C.stages || []).map(range);
     this.home = this.run; // home: where the finish line is
     this.features = C.features.map(({ a, b, ...o }) => ({ ...o, s0: S(a), s1: S(b) }));
     if (C.kind === 'down') this._straightRoots();
@@ -433,12 +436,12 @@ export class Track {
           ),
           fall = (this.samp(this.py, f.s0 - 40) - this.samp(this.py, f.s0)) / 40,
           fast = clamp((fall - 0.16) / 0.05, 0, 1);
-        f.up = 8.5 + 0.5 * fast + (f.wide ? 2 : 0);
-        f.top = f.wide || (f.gap ? 3.6 : f.type === 'double' ? 3.9 + 0.5 * fast : 3.5 + 1.8 * fast);
+        f.up = f.small ? 5.5 : 8.5 + 0.5 * fast + (f.wide ? 2 : 0);
+        f.top = f.small ? 2.2 : f.wide || (f.gap ? 3.6 : f.type === 'double' ? 3.9 + 0.5 * fast : 3.5 + 1.8 * fast);
         f.down = clamp(
           next - 2 - f.up - f.top,
-          9,
-          f.deep ? 73 : f.wide ? 52 : f.gap || this.course.kind === 'down' ? 27 : 20,
+          f.small ? 5.5 : 9,
+          f.small ? 9 : f.deep ? 73 : f.wide ? 52 : f.gap || this.course.kind === 'down' ? 27 : 20,
         );
         f.s1 = f.s0 + f.up + f.top + f.down;
       }
@@ -463,7 +466,7 @@ export class Track {
         f.wave = (f.s1 - f.s0) / f.n;
         f.h = C.kind ? Math.min(0.5, f.wave ** 2 * (C.kind === 'four' ? 0.0043 : 0.0036)) : 0.42;
       }
-    if (C.kind === 'down' || (!C.kind && !C.practice)) this._chutes(C.kind ? CHUTE.down : CHUTE.xc);
+    if (C.kind !== 'four' && !C.practice) this._chutes(CHUTE[C.kind || 'xc']);
     this.pitch = this.features.filter((f) => f.steep);
     for (const f of this.pitch) {
       // cut down into the hill, never built up on it, so the way through can be seen from above; the trail makes the height up again in a long easy run-out
@@ -477,7 +480,9 @@ export class Track {
       }
     }
     this.canyon = this.features.find((f) => f.deep); // the one real canyon a course can have
-    this.bumps = this.features.filter((f) => ['jump', 'double', 'drop', 'rollers', 'steps', 'slab'].includes(f.type));
+    this.bumps = this.features.filter((f) =>
+      ['jump', 'double', 'drop', 'rollers', 'steps', 'slab', 'ledges'].includes(f.type),
+    );
     const mask = (list, r) => {
       const a = new Float64Array(N);
       for (let i = 0; i < N; i++) {
@@ -537,7 +542,7 @@ export class Track {
         if (room && s > f.s0 - 7 && s < f.s1 + 9) W[i] = Math.max(W[i], room);
       }
       for (const f of this.features)
-        if (f.type === 'narrow' && s > f.s0 && s < f.s1)
+        if ((f.type === 'narrow' || f.half) && s > f.s0 && s < f.s1)
           W[i] = Math.min(W[i], f.half + (fast ? (landing(f) ? 0.9 : 0.4) : 0));
     }
     // singletrack: between the features the trail closes in to a ribbon for a while, then opens again so others can pass
@@ -570,9 +575,9 @@ export class Track {
         }
     }
     this.W = this.blur(W, 4);
-    // a downhill ends in a round, paved arena: the trail simply opens out into a circle, so the ground, the riders and the barriers all follow
+    // a downhill and an enduro end in a round, paved arena: the trail simply opens out into a circle, so the ground, the riders and the barriers all follow
     this.arena = null;
-    if (fast) {
+    if (fast || C.kind === 'enduro') {
       const s = this.run + ARENA.ahead;
       this.arena = { ...this.at(s), s, r: ARENA.r };
       for (let i = 0; i < N; i++) {
@@ -607,6 +612,15 @@ export class Track {
         { s: this.wrap(f.under - 3), label: 'under the bridge', type: 'flyover' },
       ]),
     ].sort((a, b) => a.s - b.s);
+  }
+  /** is the clock running this far into the race? Always, except between the stages of an enduro */
+  timed(dist) {
+    return !this.stages.length || this.stages.some(([a, b]) => dist >= a && dist < b);
+  }
+  /** which stage this far into the race belongs to: the one being ridden, or the next one. Counted from 0 */
+  stageAt(dist) {
+    const i = this.stages.findIndex(([, b]) => dist < b);
+    return i < 0 ? this.stages.length - 1 : i;
   }
   width(s) {
     return this.samp(this.W, s);
@@ -660,7 +674,7 @@ export class Track {
     this.features = this.features.filter((f) => !f.gone);
   }
   /** Really steep pieces, cut into the straightest open stretches of a downhill or of the descents on a lap, spread along the way */
-  _chutes({ drop: deepest, least, long, out, most, ledge, apart }) {
+  _chutes({ drop: deepest, least, long, out, most, ledge, apart, bend = 0.06 }) {
     const end = this.run || this.L,
       room = long + out,
       kept = [
@@ -671,8 +685,10 @@ export class Track {
         ]),
       ], // tech zones and bridges stay as they are
       list = [];
+    const timed = this.course.stages?.map(([a, b]) => [this.sAt(a) + 14, this.sAt(b) - room - 4]);
     for (let s = 70; s < end - room - 45; s += 2) {
       const e = s + long;
+      if (timed && !timed.some(([a, b]) => s > a && s < b)) continue; // an enduro has them on its stages only
       if (kept.some(([a, b]) => a < s + room && b > s - 4)) continue;
       if (
         this.features.some((f) => {
@@ -685,7 +701,7 @@ export class Track {
       let turn = 0;
       for (let q = s - 8; q < e + 12; q += 1.5) turn = Math.max(turn, Math.abs(this.samp(this.k, q)));
       const drop = Math.min(deepest, (this.samp(this.py, e) - this.samp(this.py, e + out) - 0.03 * out) / 1.2);
-      if (turn < 0.06 && drop > least)
+      if (turn < bend && drop > least)
         list.push([(this.samp(this.py, s) - this.samp(this.py, e)) / long - turn * 3 + drop * 0.05, s, drop]);
     }
     list.sort((a, b) => b[0] - a[0]);
@@ -707,7 +723,7 @@ export class Track {
   /** Lumps, holes and washed-out patches all along a downhill, and calmer ground where wheels leave it or come back to it. The worn line is the smoother one. */
   _rough() {
     this.lumps = null;
-    const xc = !this.course.kind && !this.course.practice;
+    const xc = (!this.course.kind || this.course.kind === 'enduro') && !this.course.practice;
     if (this.course.kind !== 'down' && !xc) return;
     const end = this.run || this.L,
       a = new Float64Array(this.N);
@@ -733,7 +749,7 @@ export class Track {
       if (xc) {
         // only where it goes down: climbs and flat ground are ridden smooth
         const fall = (this.samp(this.py, s - 5) - this.samp(this.py, s + 5)) / 10;
-        a[i] *= ROUGH.xc * smooth((fall - 0.05) / 0.07);
+        a[i] *= (this.course.kind ? ROUGH.enduro : ROUGH.xc) * smooth((fall - 0.05) / 0.07);
       }
     }
     this.lumps = this.blur(a, 3);
@@ -822,6 +838,13 @@ export class Track {
               : f.loam
                 ? 1 - smooth((q - lip) / (1 - lip))
                 : (1 - q) / 0.14);
+        }
+      } else if (f.type === 'ledges') {
+        // on a climb: up onto each one, then easier ground to the next
+        if (s < f.s1) {
+          const n = Math.max(1, Math.round((f.s1 - f.s0) / 4.2)),
+            q = ((x / (f.s1 - f.s0)) * n) % 1;
+          h += f.h * (q < 0.14 ? smooth(q / 0.14) : 1 - (q - 0.14) / 0.86);
         }
       } else if (f.type === 'rollers') {
         if (s < f.s1) h += (f.h * (1 - Math.cos((x / f.wave) * Math.PI * 2))) / 2;
@@ -1161,8 +1184,12 @@ export class Track {
             smooth((Math.abs(z - river.z - Math.sin(x / 45) * 7) - river.w * 0.7) / 6),
           );
         const em = this.samp(this.edgeM, p.s);
-        if (em > 0.02 && p.d * this.edge.side > 0)
-          h -= em * this.edge.depth * smooth((dist - W - 1.2) / 7) * (1 - smooth((dist - 45) / 50));
+        if (em > 0.02) {
+          const E = this.edge,
+            g = p.d * E.side > 0 ? E : E.other; // a ridge falls away on its other side as well, though less
+          if (g)
+            h -= em * g.depth * smooth((dist - W - 1.2) / 7) * (1 - smooth((dist - (g.from ?? 45)) / (g.over ?? 50)));
+        }
         const bm = this.samp(this.bridgeM, p.s);
         if (bm > 0.02) h -= bm * 1.9 * (1 - smooth((dist - 9) / 9));
         const dug = this.dug(p.s);
@@ -1230,7 +1257,8 @@ export class Track {
           Math.abs(this.samp(this.k, s)) > (this.fast ? 0.024 : 0.07) ||
           this.deck(s) > 0.02 ||
           Math.abs(this.samp(this.berm, s)) > 0.1 ||
-          this.samp(this.edgeM, s) > 0.05
+          this.samp(this.edgeM, s) > 0.05 ||
+          this.stages.some(([a]) => s > a - 24 && s < a + 6) // where everyone brakes for the start of a stage
         )
           return false;
       return (
@@ -1478,7 +1506,7 @@ export class Track {
     if (
       this.deck(s) > 0.02 ||
       this.zones.some((z) => s > z.s0 - 6 && s < z.s1 + 4) ||
-      (this.samp(this.edgeM, s) > 0.05 && q === this.edge.side) ||
+      (this.samp(this.edgeM, s) > 0.05 && (this.edge.other || q === this.edge.side)) ||
       this.samp(this.bridgeM, s) > 0.05 ||
       this.features.some(
         (f) => ['drop', 'jump', 'double', 'slab', 'boulders'].includes(f.type) && s > f.s0 - 5 && s < f.s1 + 12,
@@ -1565,7 +1593,7 @@ export class Track {
     if (g) {
       const x = this.delta(this.wrap(s), g.s0);
       return (
-        1.7 *
+        (g.half ? 0.2 : 1.7) *
         (1 - this.airy(s)) *
         (1 - this.tight(s)) *
         Math.sin(x * 0.1) *
@@ -1839,6 +1867,23 @@ export class Track {
   /** Downhill only: a marshal before everything that can bring a rider down, and never a long stretch without one. They stand just outside the poles. */
   _marshals() {
     this.marshals = [];
+    // enduro: somebody with the start list sits beside the line of every stage
+    this.timers = this.stages.map(([a]) => {
+      const s = a - 0.8, // in front of the arch, where the rider stops
+        spot = (q) => ({ s, q, d: q * (this.width(s) + 0.95), ...this.at(s, q * (this.width(s) + 0.95)) }),
+        full = (q) => this.trunks.some((o) => Math.abs(o.s - s) < 3 && o.d * q > 0);
+      const t = spot(full(1) ? -1 : 1),
+        c = a + 6, // the clock stands further on, on whichever side the rider looks
+        from = this.at(a - 1.2, 0),
+        aside = (q) => {
+          const p = this.at(c, q * (this.width(c) + 0.75)),
+            w = Math.atan2(p.x - from.x, p.z - from.z) - from.th;
+          return Math.abs(Math.atan2(Math.sin(w), Math.cos(w)));
+        },
+        q = aside(1) < aside(-1) ? 1 : -1;
+      t.clock = { s: c, q, d: q * (this.width(c) + 0.75), ...this.at(c, q * (this.width(c) + 0.75)) };
+      return t;
+    });
     if (this.course.kind !== 'down') return;
     const post = (s) => {
       if (s < 25 || s > this.run - 25 || this.marshals.some((m) => Math.abs(m.s - s) < 50)) return;
@@ -1942,6 +1987,11 @@ export class Track {
       ...(this.arena ? [{ ...this.arena, r: ARENA.r + 11 }] : []), // room for the people, the tents and the big screen
       ...(this.course.huts || []).map(([x, z]) => ({ x, z, r: 10 })),
       ...(this.course.lake ? [{ ...this.course.lake, r: this.course.lake.r * 1.25 }] : []),
+      ...this.timers.flatMap((t) => [
+        { ...t, r: 3 },
+        { ...t.clock, r: 4 },
+        { ...this.at(t.s + 3.4, t.d * 0.6), r: 3 }, // nothing between the rider and the clock
+      ]),
     ];
     const mix = { max: 3000, base: 0.28, pine: 0.56, ...this.course.theme.trees },
       fixed = clear.slice(this.zones.length + 1),
@@ -2005,7 +2055,7 @@ export class Track {
           busy ||
           this.zones.some((z) => s > z.s0 - 12 && s < z.s1 + 6) ||
           r() > (deep ? 0.62 : 0.1) ||
-          (this.samp(this.edgeM, s) > 0.3 && sd === this.edge.side)
+          (this.samp(this.edgeM, s) > 0.3 && (this.edge.other || sd === this.edge.side))
         )
           continue;
         if (this.deck(s) > 0.1 || (this.canyon && this.over(s + 3) != null) || this.over(s - 3) != null) continue;
@@ -2036,6 +2086,7 @@ export class Track {
         const p = this.nearest(x, z);
         if (this.over(p.s) != null) continue;
         if (Math.abs(p.d) < this.width(p.s) + 2.4 || this.watched(p.s, p.d)) continue;
+        if (this.edge?.other && this.samp(this.edgeM, p.s) > 0.05) continue; // nothing grows on a ridge
       }
       if (clear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
       const cell = Math.round(x / 2.6) + ',' + Math.round(z / 2.6);

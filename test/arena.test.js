@@ -5,10 +5,10 @@ import { ARENA, Track } from '../src/track.js';
 import { COURSES } from '../src/courses.js';
 import { DT, Rider } from '../src/physics.js';
 const DRY = { wet: 0, heat: 1 };
-test('every downhill ends in a round arena, and no other course has one', () => {
+test('every downhill and enduro ends in a round arena, and no other course has one', () => {
   for (const id in COURSES) {
     const T = new Track(COURSES[id]);
-    if (COURSES[id].kind !== 'down') {
+    if (!['down', 'enduro'].includes(COURSES[id].kind)) {
       assert.equal(T.arena, null, id);
       continue;
     }

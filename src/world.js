@@ -166,7 +166,7 @@ export class World {
     this.propMat = plain();
     this.rockMat = rough('rock', { scale: 0.55, bump: 1.1, moss: 0.85 });
     this.riddenMat = rough('rock', { scale: 0.8, bump: 1.4, moss: 0.12 });
-    this.barkMat = rough('bark', { scale: 0.8, bump: 1.2, moss: 0.5 });
+    this.barkMat = rough('bark', { scale: 0.8, bump: 1.2, moss: 0.5, fade: this.fade });
     this.leafMat = plants(this.fade, this.path, this.open);
     this.grassMat = plants();
     this.deckMat = plain({ side: THREE.DoubleSide });
@@ -411,7 +411,7 @@ export class World {
             if (ad < W) {
               const wood = high || T.samp(T.bridgeM, s) > 0.4,
                 ledge = T.inFeature('steps', s),
-                steps = ledge && !ledge.loam,
+                steps = (ledge && !ledge.loam) || T.inFeature('ledges', s),
                 slab = drop && drop.h > 1.6;
               const line = packed(T, s, d),
                 lawn = clamp((ad / W - 0.72) * 1.7, 0, 0.42) * (1 - mud) * (1 - rock);
@@ -1328,6 +1328,117 @@ export class World {
       },
     );
   }
+  /** enduro: at the start of every stage somebody in an orange vest sits on a folding chair with the start list on their knees. A few metres on, in front of the rider, a clock says how long you have */
+  _timers(add) {
+    const T = this.t,
+      vest = '#ff6a1f',
+      skin = '#d9a47c',
+      dark = '#26333a',
+      tube = (a, b, r0, r1, c) => {
+        const from = new THREE.Vector3(...a),
+          to = new THREE.Vector3(...b),
+          len = from.distanceTo(to),
+          g = new THREE.CylinderGeometry(r1, r0, len, 9).translate(0, len / 2, 0);
+        g.applyQuaternion(
+          new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.sub(from).normalize()),
+        );
+        return smoothPaint(g.translate(...a), c);
+      },
+      round = (r, x, y, z, c, sy = 1) =>
+        smoothPaint(new THREE.IcosahedronGeometry(r, 2).scale(1, sy, 1).translate(x, y, z), c),
+      c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const face = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+    this.due = { c, map, text: '' };
+    for (const t of T.timers) {
+      const two = [-1, 1],
+        parts = [
+          box(0.48, 0.03, 0.44, 0, 0.46, 0, '#2f5d4a'),
+          box(0.48, 0.34, 0.03, 0, 0.82, -0.24, '#2f5d4a'),
+          ...two.flatMap((q) => [
+            tube([q * 0.23, 0, 0.22], [q * 0.23, 0.98, -0.25], 0.014, 0.014, '#8d9599'),
+            tube([q * 0.23, 0, -0.22], [q * 0.23, 0.46, 0.2], 0.014, 0.014, '#8d9599'),
+            tube([q * 0.09, 0.56, -0.06], [q * 0.12, 0.57, 0.38], 0.085, 0.062, dark),
+            tube([q * 0.12, 0.57, 0.38], [q * 0.12, 0.09, 0.44], 0.06, 0.045, dark),
+            round(0.063, q * 0.12, 0.57, 0.38, dark),
+            box(0.09, 0.08, 0.25, q * 0.12, 0.04, 0.5, '#3a2d25'),
+            tube([q * 0.19, 1.04, -0.08], [q * 0.25, 0.78, 0.06], 0.052, 0.045, vest),
+            tube([q * 0.25, 0.78, 0.06], [q * 0.1, 0.75, 0.3], 0.04, 0.032, skin),
+            round(0.042, q * 0.09, 0.755, 0.31, skin),
+          ]),
+          tube([0, 0.52, -0.08], [0, 1.09, -0.1], 0.155, 0.18, vest),
+          tube([0, 0.8, -0.09], [0, 0.84, -0.09], 0.176, 0.178, '#f4f7d0'),
+          round(0.17, 0, 1.06, -0.1, vest, 0.45),
+          tube([0, 1.08, -0.09], [0, 1.2, -0.06], 0.05, 0.048, skin),
+          round(0.105, 0, 1.28, -0.03, skin, 1.18),
+          round(0.112, 0, 1.33, -0.04, '#f6f1e4', 0.75),
+          box(0.17, 0.014, 0.13, 0, 1.33, 0.1, '#f6f1e4'),
+          // the notebook, open, and a pen
+          ...[
+            box(0.36, 0.014, 0.25, 0, 0, 0, '#28456b'),
+            ...two.map((q) => box(0.165, 0.012, 0.23, q * 0.087, 0.012, 0, '#fbf8ee')),
+            ...[-0.07, -0.02, 0.03].map((v) => box(0.12, 0.003, 0.008, 0.087, 0.02, v, '#7d8a92')),
+            box(0.01, 0.14, 0.01, -0.1, 0.08, 0.02, '#dc4a38'),
+          ].map((g) => g.rotateX(0.35).translate(0, 0.74, 0.36)),
+        ],
+        turn = Math.PI + t.q * 0.75, // looking down the climb, half turned to the line
+        aim = Math.PI + t.clock.q * 0.3; // the clock faces the rider on the line
+      add(
+        parts.map((g) => g.rotateY(turn)),
+        t.s,
+        t.d,
+      );
+      const f = add(
+        [
+          box(0.07, 1.3, 0.07, -0.42, 0.65, -0.05, '#2b3134'),
+          box(0.07, 1.3, 0.07, 0.42, 0.65, -0.05, '#2b3134'),
+          box(1.3, 0.7, 0.09, 0, 1.55, 0, '#101516'),
+        ].map((g) => g.rotateY(aim)),
+        t.clock.s,
+        t.clock.d,
+      );
+      f.add(new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6).translate(0, 1.55, 0.05).rotateY(aim), face));
+    }
+    this.dueClock('', '');
+  }
+  /** what the clock at the stage starts shows */
+  dueClock(text, color) {
+    const k = this.due;
+    if (!k || k.text === text + color) return;
+    k.text = text + color;
+    const x = k.c.getContext('2d');
+    x.fillStyle = '#101516';
+    x.fillRect(0, 0, 256, 128);
+    x.fillStyle = color || '#ffb52e';
+    x.font = `700 ${text.length > 2 ? 92 : 122}px "Avenir Next", "Segoe UI", sans-serif`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(text, 128, 70, 240);
+    k.map.needsUpdate = true;
+  }
+  /** enduro: an arch over the start of every stage and one over its end; the last stage ends under the finish */
+  _stageGates(add, sign) {
+    const T = this.t,
+      put = (s, text, bg) => {
+        const w = T.width(s) + 0.55,
+          f = add(
+            [-1, 1]
+              .map((q) => box(0.14, 3.3, 0.14, q * w, 1.65, 0, '#2b3134'))
+              .concat(box(w * 2 + 0.14, 0.62, 0.1, 0, 3.15, 0, bg)),
+            s,
+            0,
+          ),
+          print = label(text, { w: 1024, h: 160, size: 104, bg, fg: '#fff8ea' });
+        for (const q of [-1, 1]) sign(print, Math.min(3.6, w * 1.9), 0.56, f, 0, 3.15, q * 0.06, q < 0 ? Math.PI : 0);
+      };
+    T.stages.forEach(([a, b], i) => {
+      put(a, `stage ${i + 1}`, '#2f7d5a');
+      if (i < T.stages.length - 1) put(b, `end of stage ${i + 1}`, '#dc4a38');
+    });
+  }
   /** The start gate: four lanes that drop flat together when the race begins */
   _gate(add, bars4) {
     const T = this.t,
@@ -1390,7 +1501,7 @@ export class World {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.font = 'italic 800 84px "Avenir Next","Segoe UI",sans-serif';
-    g.fillText('LOAM DH', 256, 72, 440);
+    g.fillText(this.t.stages.length ? 'LOAM ENDURO' : 'LOAM DH', 256, 72, 440);
     ['KITTY', 'SHIMMY', 'BigMoss', 'SOCKS'].forEach((n, i) => {
       g.fillStyle = ['#f0903a', '#2f6fd0', '#c22f2f', '#2f2f35'][i];
       g.fillRect(322, 178 + i * 66, 150, 46);
@@ -1664,7 +1775,7 @@ export class World {
       }
       put(name.toUpperCase(), tall ? h * 0.71 : h * 0.4, tall ? 52 : 74, tall ? w * 0.84 : w * 0.5);
       put(line, tall ? h * 0.81 : h * 0.62, tall ? 42 : 58, tall ? w * 0.84 : w * 0.5);
-      put('LOAM DH', tall ? h * 0.91 : h * 0.83, tall ? 24 : 30, w * 0.5);
+      put(this.t.stages.length ? 'LOAM ENDURO' : 'LOAM DH', tall ? h * 0.91 : h * 0.83, tall ? 24 : 30, w * 0.5);
       const e = x.createLinearGradient(0, 0, w, h);
       e.addColorStop(0, '#d8ff3e');
       e.addColorStop(0.5, '#ff3f6c');
@@ -1856,7 +1967,10 @@ export class World {
       wet = (x, z) => lk && Math.hypot(x - lk.x, z - lk.z) < lk.r * 1.3;
     // start / finish arch; a downhill course has a gate at the top and its arch at the bottom
     const H = T.home;
-    if (T.run) this._gate(add, T.course.kind === 'four');
+    if (T.stages.length) {
+      this._stageGates(add, sign);
+      this._timers(add);
+    } else if (T.run) this._gate(add, T.course.kind === 'four');
     const W = T.width(H) + 0.9,
       arch = T.arena
         ? this._towers(add, H, W)
@@ -2697,8 +2811,8 @@ export class World {
             !(T.arena && s > T.run + 7 && s < T.arena.s + T.arena.r + 12) && // the arena has a ring of its own
             (xco
               ? noise(s / 34, q * 9) > -0.5
-              : T.pegs.length
-                ? s < 14 || Math.abs(s - T.run) < 16 || s > T.L - 45 // poles mark the rest of a downhill
+              : T.pegs.length || T.stages.length
+                ? s < 14 || Math.abs(s - T.run) < 16 || s > T.L - 45 // poles mark the rest of a downhill, and an enduro is just a path through the woods
                 : s < Math.max(95, T.run + 10) ||
                   s > T.L - 45 ||
                   (T.course.kind !== 'down' && Math.abs(k) > 0.045 && Math.sign(k) === -q) ||

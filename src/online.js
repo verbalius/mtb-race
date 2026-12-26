@@ -4,7 +4,7 @@ import { caps } from './hud.js';
 import { Voice } from './voice.js';
 import { FRIENDS, Remote, clean, lineup, pack, unpack } from './remote.js';
 const $ = (id) => document.getElementById(id),
-  SHARED = ['course', 'weather', 'laps', 'level'],
+  SHARED = ['course', 'weather', 'laps', 'stages', 'time', 'level'],
   SITE = 'https://verbalius.github.io/mtb-race/';
 
 export class Online {

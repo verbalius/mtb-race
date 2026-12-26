@@ -1,8 +1,11 @@
+import { STAGES, trail } from './enduro.js';
+import { TRAILS } from './trails.js';
 import { LINES } from './lines.js';
 // Course data only. The five venue courses follow the real race lines (lines.js) at half size, with real gradients.
 // Which obstacle sits where is partly from the organisers' section names and partly made up.
 //   cp: control points [x, z, altitude] of a closed loop. Every other position is an index into that list (4.5 = halfway from 4 to 5).
 //   kind: 'four' (4-cross: four riders and a start gate), 'down' (downhill: alone against the clock) or nothing for cross-country laps.
+//   'enduro' courses are drawn by enduro.js: `stages` says where each timed stage starts and ends.
 //   steep: how many times steeper than the line says; the real downhills are eased in the line and get most of it back here.
 //   fine: heights in the line are real metres and it has a point every 5 m, like the real courses.
 //   finish: for the first two, where the run ends. The rest of the loop is out of sight and never ridden.
@@ -23,6 +26,200 @@ const line = (id) => LINES[id].split(' ').map((p) => p.split(',').map(Number)); 
 const jump = (a, h = 1.1, label = 'jump', len = 0.55) => f('jump', a, a + len, label, { h });
 const double = (a, h = 1.1, len = 0.55) => f('double', a, a + len, 'double', { h });
 
+/** the enduro courses; `order` says what each of the stages is made of */
+const ENDURO = {
+  finale: {
+    label: 'finale ligure',
+    place: 'Italy, above the sea',
+    note: 'Dry, pale rock among low trees, high above the coast. Loose stones, steps and narrow slots that open into fast turns.',
+    seed: 29,
+    parts: [
+      { name: 'olive terraces', has: ['steps', 'loose', 'rollers', 'tight'] },
+      { name: 'windmill', has: ['jump', 'rocks', 'camber', 'loose'] },
+      { name: 'goat steps', has: ['steps', 'gully', 'slot', 'drop', 'rocks'] },
+      { name: 'cork wood', has: ['roots', 'slot', 'rollers', 'double', 'loose'] },
+      { name: 'down to the sea', has: ['rocks', 'gully', 'loose', 'steps', 'jump'] },
+    ],
+    land: { rise: 1.2 },
+    theme: {
+      grass: ['#93994f', '#a8a557', '#b9ad60', '#7f8c49'],
+      forest: '#6d6b3c',
+      dirt: '#b79a78',
+      dirt2: '#957a5c',
+      stone: '#c9bfa8',
+      leaves: ['#7f9650', '#95a35a', '#6c8a4c'],
+      trees: { max: 5200, base: 0.65, pine: 0.35 },
+    },
+  },
+  bielsko: {
+    label: 'bielsko-biała',
+    place: 'Poland, the beech hills',
+    note: 'Dark beech woods over soft earth: roots, ruts and tight lines, with ledges to climb on the way up.',
+    seed: 11,
+    parts: [
+      { name: 'old beeches', has: ['roots', 'tight', 'camber', 'ruts'] },
+      { name: 'the stream', has: ['mud', 'roots', 'steps', 'loose', 'rocks'] },
+      { name: 'charcoal burners', has: ['rollers', 'jump', 'tight', 'roots'] },
+      { name: 'gondola line', has: ['gully', 'drop', 'loose', 'ruts', 'rocks'] },
+      { name: 'dark mile', has: ['tight', 'roots', 'steps', 'camber', 'rocks'] },
+    ],
+    land: { rise: 0.9 },
+    theme: {
+      grass: ['#5f8a48', '#6e9750', '#7da257', '#527c41'],
+      forest: '#3f6239',
+      dirt: '#7f5d43',
+      dirt2: '#644833',
+      leaves: ['#6f9446', '#87a24c', '#58844a'],
+      trees: { max: 5600, base: 0.75, pine: 0.3 },
+    },
+  },
+  aletsch: {
+    label: 'aletsch',
+    place: 'Switzerland, the balcony over the glacier',
+    note: 'High alpine rock. One stage runs along a narrow, stony ridge with the ground falling away on both sides.',
+    seed: 47,
+    parts: [
+      { name: 'moraine', has: ['loose', 'rocks', 'camber', 'steps'] },
+      { name: 'the balcony', has: ['rocks', 'loose', 'slot', 'steps'], ridge: true },
+      { name: 'stone pines', has: ['roots', 'tight', 'rocks', 'loose'] },
+      { name: 'granite gully', has: ['gully', 'drop', 'steps', 'rocks'] },
+      { name: 'the long way home', has: ['jump', 'rocks', 'roots', 'gully', 'loose'] },
+    ],
+    boulders: 260,
+    land: { rise: 1.1 },
+    theme: {
+      grass: ['#74905a', '#849b60', '#67824f', '#95a56a'],
+      forest: '#4c6b45',
+      dirt: '#87796a',
+      dirt2: '#6d6156',
+      stone: '#8d939a',
+      trees: { max: 5400, base: 0.7, pine: 0.9 },
+    },
+  },
+  tweed: {
+    label: 'tweed valley',
+    place: 'Scotland, the Borders',
+    note: 'Steep, dark spruce plantations. Wet roots from wall to wall, mud in the dips and ruts that decide where you go.',
+    seed: 61,
+    parts: [
+      { name: 'ring of spruce', has: ['roots', 'tight', 'mud', 'ruts'] },
+      { name: 'the kirk', has: ['gully', 'roots', 'ruts', 'camber'] },
+      { name: 'peat bog', has: ['mud', 'rollers', 'roots', 'loose'] },
+      { name: 'stone dyke', has: ['steps', 'drop', 'roots', 'tight'] },
+      { name: 'last orders', has: ['jump', 'ruts', 'roots', 'gully', 'mud'] },
+    ],
+    land: { rise: 1.0 },
+    theme: {
+      grass: ['#6d8a4a', '#7d9654', '#5d7a42', '#8a9a5a'],
+      forest: '#35523a',
+      dirt: '#6a5040',
+      dirt2: '#523d31',
+      leaves: ['#6d8a4a', '#80954f', '#59783f'],
+      trees: { max: 5800, base: 0.8, pine: 0.95 },
+    },
+  },
+  loudenvielle: {
+    label: 'loudenvielle',
+    place: 'France, the Pyrenees',
+    note: 'Loam and slate in deep woods under the high passes: flowing turns first, then steep, stepped rock.',
+    seed: 83,
+    parts: [
+      { name: 'shepherds hut', has: ['rollers', 'jump', 'loose', 'camber'] },
+      { name: 'slate stairs', has: ['steps', 'rocks', 'gully', 'loose'] },
+      { name: 'fir and fern', has: ['roots', 'tight', 'drop', 'ruts'] },
+      { name: 'avalanche run', has: ['gully', 'rocks', 'loose', 'double'] },
+      { name: 'to the lake', has: ['roots', 'steps', 'rollers', 'rocks', 'jump'] },
+    ],
+    land: { rise: 1.2 },
+    theme: {
+      grass: ['#7a9c4c', '#8caa56', '#69893f', '#9db464'],
+      forest: '#47683f',
+      dirt: '#75614e',
+      dirt2: '#5b4a3d',
+      stone: '#7e868c',
+      leaves: ['#7a9c4c', '#93ad55', '#658a45'],
+      trees: { max: 5400, base: 0.7, pine: 0.6 },
+    },
+  },
+  fassa: {
+    label: 'val di fassa',
+    place: 'Italy, the Dolomites',
+    note: 'Pale towers above, loose white stone below. Fast and open at first, then rocky and very steep.',
+    seed: 101,
+    parts: [
+      { name: 'under the towers', has: ['loose', 'rocks', 'jump', 'camber'] },
+      { name: 'white scree', has: ['loose', 'gully', 'rocks', 'steps'] },
+      { name: 'larch wood', has: ['roots', 'tight', 'rollers', 'drop'] },
+      { name: 'via ferrata', has: ['steps', 'gully', 'slot', 'rocks'] },
+      { name: 'village roofs', has: ['rocks', 'roots', 'double', 'loose', 'gully'] },
+    ],
+    land: { rise: 1.3 },
+    theme: {
+      grass: ['#8aa052', '#9aae5c', '#7a9148', '#a9b86a'],
+      forest: '#5d7040',
+      dirt: '#a8957c',
+      dirt2: '#8a7862',
+      stone: '#d2cbbd',
+      leaves: ['#d8953a', '#c97f2f', '#9aa850'],
+      trees: { max: 5000, base: 0.6, pine: 0.75 },
+    },
+  },
+  derby: {
+    label: 'derby',
+    place: 'Australia, the rainforest of Tasmania',
+    note: 'Red earth and round granite under tree ferns. Slots between the boulders, short drops and tacky turns.',
+    seed: 127,
+    parts: [
+      { name: 'fern gully', has: ['roots', 'tight', 'rollers', 'mud'] },
+      { name: 'tin mine', has: ['rocks', 'slot', 'steps', 'drop'] },
+      { name: 'blue gums', has: ['jump', 'loose', 'rollers', 'camber'] },
+      { name: 'black dog', has: ['rocks', 'gully', 'slot', 'roots'] },
+      { name: 'river mile', has: ['double', 'roots', 'rocks', 'steps', 'tight'] },
+    ],
+    boulders: 200,
+    land: { rise: 1.0 },
+    theme: {
+      grass: ['#5c8a45', '#6e9a4e', '#4d7a3b', '#80a558'],
+      forest: '#345a35',
+      dirt: '#9a5a3c',
+      dirt2: '#7a452f',
+      stone: '#9a948c',
+      leaves: ['#6f9a5a', '#86a868', '#5a8550'],
+      trees: { max: 5800, base: 0.8, pine: 0.15 },
+    },
+  },
+  whistler: {
+    label: 'whistler',
+    place: 'Canada, the Coast Mountains',
+    note: 'Big cedars, grey granite and deep dust. Rock rolls, jumps and roots worn smooth, one after another.',
+    seed: 149,
+    parts: [
+      { name: 'alpine start', has: ['rocks', 'loose', 'steps', 'camber'] },
+      { name: 'cedar roots', has: ['roots', 'tight', 'drop', 'ruts'] },
+      { name: 'granite rolls', has: ['gully', 'rocks', 'slot', 'steps'] },
+      { name: 'jump line', has: ['jump', 'double', 'rollers', 'loose'] },
+      { name: 'valley trail', has: ['roots', 'rocks', 'gully', 'jump', 'tight'] },
+    ],
+    boulders: 180,
+    land: { rise: 1.2 },
+    theme: {
+      grass: ['#6a8f4e', '#7a9d57', '#587c42', '#8aa864'],
+      forest: '#3a5c3c',
+      dirt: '#80695a',
+      dirt2: '#665244',
+      stone: '#8b9094',
+      leaves: ['#6a8f4e', '#83a35a', '#577d45'],
+      trees: { max: 5800, base: 0.78, pine: 0.95 },
+    },
+  },
+};
+const drawn = new Map(),
+  /** an enduro course with this many stages */
+  enduro = (id, n) => {
+    const key = id + n;
+    if (!drawn.has(key)) drawn.set(key, trail({ ...ENDURO[id], lines: TRAILS[id] }, n));
+    return drawn.get(key);
+  };
 export const COURSES = {
   practice: {
     label: 'practice',
@@ -32,6 +229,7 @@ export const COURSES = {
     cp: line('practice'),
     over: [1],
     features: [
+      f('ledges', 5.2, 6.1, 'rock ledges', { h: 0.13 }),
       f('rocks', 11.06, 11.96, 'loose rocks', { light: true }),
       f('roots', 13.27, 14.48, 'roots'),
       f('ruts', 16.49, 17.6, 'ruts'),
@@ -1424,7 +1622,9 @@ export const COURSES = {
     },
   },
 };
-export const MODES = { xco: 'XCO', four: '4-cross', down: 'Downhill' },
+for (const id in ENDURO) COURSES[id] = enduro(id, STAGES.usual);
+export const MODES = { xco: 'XCO', enduro: 'Enduro', down: 'Downhill', four: '4-cross' },
   kindOf = (id) => COURSES[id]?.kind || 'xco';
-export const BANNER = { four: 'LOAM 4X', down: 'LOAM DH' }; // what the barriers and the podium say; cross-country is LOAM MTB
-export const courseOf = (id) => COURSES[id] || COURSES.loam;
+export const BANNER = { four: 'LOAM 4X', down: 'LOAM DH', enduro: 'LOAM ENDURO' }; // what the barriers and the podium say; cross-country is LOAM MTB
+export const courseOf = (id, stages) =>
+  ENDURO[id] && stages >= STAGES.least && stages <= STAGES.most ? enduro(id, +stages) : COURSES[id] || COURSES.loam;

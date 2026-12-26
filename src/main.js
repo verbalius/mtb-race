@@ -18,12 +18,14 @@ import {
   stowRig,
   rigOf,
   rackOf,
+  INSERTS,
 } from './setup.js';
 import { Ground } from './ground.js';
 import { Mechanic } from './mechanic.js';
 import { Podium, SHOW } from './podium.js';
 import { Heli, RESCUE } from './heli.js';
 import { Weather, WEATHER } from './weather.js';
+import { Lamps } from './lamps.js';
 import { Remote, COLORS, GRID, GATE, lineup, named, eighth, fullName } from './remote.js';
 import { Online } from './online.js';
 import {
@@ -46,6 +48,7 @@ import { Lens } from './lens.js';
 import { store } from './store.js';
 import { bestOf } from './bests.js';
 import { INTRO, LESSONS, Tutor } from './tutor.js';
+import { flying, giveWay, HOLD, Holds, SLOW as SLOWER, troubleSpot } from './enduro.js';
 import { LINE, START, StartGate } from './gate.js';
 import { Caller, line } from './caller.js';
 import { Smooth, Beat } from './smooth.js';
@@ -100,7 +103,9 @@ const opts = {
   course: 'loam',
   weather: 'sun',
   laps: '2',
-  level: 'normal',
+  stages: '5',
+  time: 'day',
+  level: 'medium',
   gears: 'auto',
   descents: 'free',
   brakes: 'one',
@@ -112,6 +117,11 @@ if (!store.get('loam.free')) {
   store.set('loam.free', '1');
   if (opts.descents === 'bit') opts.descents = 'free';
 } // a bit of braking help used to be the default; now riders brake for themselves until they ask
+if (!store.get('loam.levels')) {
+  store.set('loam.levels', '1');
+  opts.level = { normal: 'medium', tough: 'hard', hard: 'pro' }[opts.level] || opts.level;
+} // the levels used to be called easy, normal, tough and hard
+if (!['easy', 'medium', 'hard', 'pro'].includes(opts.level)) opts.level = 'medium';
 if (!BIKES[opts.bike]) opts.bike = DEFAULT.bike; // a saved bike that no longer exists
 if (opts.bar) {
   opts.barF = opts.barR = opts.bar;
@@ -136,12 +146,16 @@ const typed = () => ({
 let track, world, hud, mechanics, weather;
 const sound = new Sound();
 sound.women = (i) => !!(i ? rivals[i - 1] : me)?.woman; // whose voice is a woman's: 0 is the player
-let built = null;
+let built = null,
+  builtStages = 0;
+/** the menu asks for another course than the one standing there, or for more or fewer stages of it */
+const stale = () => built !== opts.course || (track.stages.length > 0 && builtStages !== +opts.stages);
 function build() {
   world?.dispose();
   built = opts.course;
   rig();
-  track = new Track(courseOf(opts.course));
+  track = new Track(courseOf(opts.course, +opts.stages));
+  builtStages = track.stages.length;
   world = new World(scene, track);
   hud = new Hud(track);
   mechanics = track.zones.map((z) => new Mechanic(world.scene, track, z));
@@ -150,7 +164,21 @@ function build() {
 }
 build();
 weather = new Weather(scene, world);
+/** enduro can be raced after dark, with a lamp on the bar and one on the helmet */
+const dark = () => opts.time === 'night' && kindOf(built) === 'enduro',
+  lamps = new Lamps(scene);
+function lampsOn() {
+  const on = dark();
+  weather.dark(on);
+  if (!on && !lamps.on) return;
+  if (on) lamps.stand(track);
+  lamps.on = on;
+  [model, ...models, ...traffic.map((q) => q.m)].forEach((q) => q?.lit(on));
+  if (on) lamps.near(stage ? cam.position : who());
+  if (on && !stage) lamps.ride(who(), whoModel());
+}
 lens3.onlite = (lite) => {
+  lamps.bar.castShadow = !lite;
   const s = weather.light.shadow,
     n = lite ? 1536 : 4096;
   if (s.mapSize.x === n) return;
@@ -173,8 +201,9 @@ const ground = new Ground(scene),
   burst = (n, v, c, r = who()) => ground.burst(track, r, n, v, weather.wet, c);
 
 // ---- race state
-const SKILL = { easy: [0.62, 0.84], normal: [0.74, 0.98], tough: [0.85, 1.08], hard: [0.95, 1.18] },
-  PUNCH = { easy: 0.4, normal: 0.75, tough: 0.9, hard: 1 };
+// the levels: how good the slowest and the fastest rival are. On medium a clean ride ends mid-field and a really good one wins
+const SKILL = { easy: [0.62, 0.84], medium: [0.74, 0.95], hard: [0.85, 1.08], pro: [0.95, 1.18] },
+  PUNCH = { easy: 0.4, medium: 0.75, hard: 0.9, pro: 1 };
 let watching = false,
   focus = 0; // spectating: which rival is followed
 const ORANGE = '#f07a1e',
@@ -202,35 +231,44 @@ const solo = () => !!track.course.practice && !watching && !net?.on;
 const laps = () => (track.run ? 1 : +opts.laps),
   slots = () => (track.course.kind === 'four' ? GATE : GRID);
 /** watching a downhill: one rider on the hill at a time, slowest first, like the real thing. `heat`: whose turn it is, their clock, and the pause before they go */
-const turns = () => track.course.kind === 'down' && watching && !net?.on;
+const alone = () => ['down', 'enduro'].includes(track.course.kind),
+  staged = () => track.stages.length > 0;
+const turns = () => alone() && watching && !net?.on;
 let heat = null;
 /** downhill is ridden alone against the clock: the others have already set their times. With friends everyone goes together */
-const trial = () => track.course.kind === 'down' && !watching && !net?.on;
+const trial = () => alone() && !watching && !net?.on;
 let clocks = [],
   split = 0;
 /** downhill with friends: everyone is on the hill together and can be seen, but rides right through the others */
-const ghosts = () => track.course.kind === 'down' && !!net?.on;
-const SPLITS = [0.25, 0.5, 0.75],
-  SLOW = { easy: [1.1, 1.3], normal: [1.01, 1.16], tough: [0.975, 1.11], hard: [0.94, 1.06] };
+const ghosts = () => alone() && !!net?.on;
+/** where the time is compared: at three points of a downhill, or at the end of every stage but the last */
+const marks = () =>
+  staged() ? track.stages.slice(0, -1).map(([, b]) => b) : [0.25, 0.5, 0.75].map((q) => q * track.run);
+/** enduro: slow riders to catch on the stages. { r, m, stage } */
+let traffic = [],
+  fastest = [], // the best time of the others on each stage
+  holds = null;
+const SLOW = { easy: [1.1, 1.3], medium: [1.035, 1.18], hard: [0.975, 1.11], pro: [0.94, 1.06] };
 /** one clean run by a computer rider, timed at the splits, then stretched to suit each of the seven */
 function rideClocks(field) {
   const r = new Rival(track, { s: -2, d: 0, skill: 1, punch: 1, rng: () => 0.9 }),
     at = [];
+  const at_ = marks();
   let t = 0;
-  while (r.finishTime == null && t < 400) {
-    if (r.dist >= LINE) t += DT; // their clock starts at the wand too
+  for (let n = 0; r.finishTime == null && n < 900 / DT; n++) {
+    if (r.dist >= LINE && track.timed(r.dist)) t += DT; // their clock starts at the wand too
     r.step(DT, weather.env, t, 1, [r]);
-    if (at.length < 3 && r.dist > SPLITS[at.length] * track.run) at.push(t);
+    if (r.dist > at_[at.length]) at.push(t);
   }
-  const [a, b] = SLOW[opts.level];
+  const [a, b] = SLOW[opts.level].map((q) => (dark() ? q * 1.03 : q)); // everyone is a little slower in the dark
   return field.map((g, i) => {
     let k = 0;
     const f = lerp(a, b, clamp(i + Math.random() * 3 - 1, 0, field.length - 1) / (field.length - 1)),
-      slip = Math.random() < 0.12 ? Math.floor(Math.random() * 4) : 9,
+      slip = Math.random() < 0.12 ? Math.floor(Math.random() * (at.length + 1)) : 9,
       leg = [...at, r.finishTime].map(
         (q, n, l) => (k += (q - (l[n - 1] || 0)) * f * (0.985 + Math.random() * 0.03) + (n === slip ? 6 : 0)),
       );
-    return { name: g.name, color: g.color, skin: g.skin, woman: g.woman, splits: leg.slice(0, 3), t: leg[3] };
+    return { name: g.name, color: g.color, skin: g.skin, woman: g.woman, splits: leg.slice(0, -1), t: leg.at(-1) };
   });
 }
 const who = () => star || (watching ? rivals[focus] : me),
@@ -305,6 +343,8 @@ function setup(menu) {
   endStage();
   model?.dispose();
   models.forEach((m) => m.dispose());
+  traffic.forEach((q) => q.m.dispose());
+  traffic = [];
   track.items.forEach((i) => {
     i.takenAt = -99;
     i.missAt = -9;
@@ -365,6 +405,9 @@ function setup(menu) {
   );
   if (ghosts() && !menu) models.forEach((m) => m.ghost());
   tags();
+  holds = staged() && !menu && !watching ? new Holds(track.stages, !!net?.on) : null;
+  if (holds) slowRiders();
+  me.wentAt = null;
   acc = 0;
   mechanics.forEach((m) => m.reset());
   me.gear = firstGear(me) + 1;
@@ -413,6 +456,122 @@ function setup(menu) {
   hud.cache = {};
   hud.tipText = '';
   $('tip').className = '';
+}
+/** Two of the field may have a bad day: they limp along a stage at less than half speed. You only catch one when you are much faster than everybody else; otherwise they are never seen and nothing happened to them */
+function slowRiders() {
+  const list = grid.filter((g) => !g.human).slice(-Math.min(2, track.stages.length)),
+    all = clocks.length ? clocks : rideClocks(list);
+  fastest = track.stages.map((_, k) => Math.min(...all.map((c) => (c.splits[k] ?? c.t) - (c.splits[k - 1] || 0))));
+  traffic = list.map((g, i) => {
+    const r = new Rival(track, { name: g.name, color: g.color, s: 0, d: 0, skill: 0.6 }),
+      m = new BikeModel(scene, {
+        frame: g.color,
+        jersey: g.color,
+        helmet: '#2b3134',
+        fork: FORKS[i],
+        name: g.name,
+        number: g.number,
+        skin: g.skin,
+        woman: !!g.woman,
+        setup: bikeFor(kindOf(built), DEFAULT),
+      }),
+      c = clocks.find((q) => q.name === g.name);
+    const q = { r, m, c, stage: i };
+    trouble(q);
+    return q;
+  });
+}
+/** puts a slow rider at the side of the trail in their stage, waiting to get going again */
+function trouble(q) {
+  const { r } = q,
+    s = troubleSpot(track, q.stage),
+    d = (q.stage % 2 ? 1 : -1) * (track.width(s) - 0.4),
+    p = track.at(s, d);
+  Object.assign(r, { s, dist: s, d, home: 0, lane: 0, v: 0, dv: 0, vy: 0, x: p.x, z: p.z, yaw: p.th, state: 'ride' });
+  q.on = false; // not there until you have earned it
+  q.asked = false;
+  Object.assign(r, { waits: true, asked: false, give: 0, hearT: 0, shoutT: 0, balance: 100, hook: null, stage: null });
+  r.y = r.gPrev = track.surf(s, d);
+  r.pitch = Math.atan(track.surf(s + 0.5, d) - track.surf(s - 0.5, d));
+}
+function pushOn(env) {
+  for (const q of traffic) {
+    const r = q.r;
+    if (me.dist > r.dist + 45 && q.stage + traffic.length < track.stages.length) {
+      q.stage += traffic.length;
+      trouble(q);
+    }
+    if (!q.asked && r.dist - me.dist < SLOWER.wake + 12 && r.dist > me.dist) {
+      q.asked = true;
+      const [a, b] = track.stages[q.stage];
+      q.on = me.wentAt != null && flying(me.time - me.wentAt, fastest[q.stage], (me.dist - a) / (b - a));
+      if (q.on && q.c) {
+        q.c.t += fastest[q.stage];
+        for (let k = q.stage; k < q.c.splits.length; k++) q.c.splits[k] += fastest[q.stage];
+      }
+    }
+    if (!q.on) continue;
+    if (mode === 'race' && giveWay(r, me, DT)) {
+      hud.say('“rider!”', false, 1.2);
+      caller.shout('rider!', sound.muted ? 0 : settings.all, me.woman);
+    }
+    if (r.waits || r.dist > track.run + 30) continue;
+    const was = r.dist - me.dist;
+    r.step(DT, env, 99, 999, [r]);
+    if (mode === 'race') contact(me, r, DT);
+    if (was > 0 && r.dist < me.dist && me.state === 'ride' && r.state === 'ride')
+      handle({ type: 'pass', name: r.name, sprint: me.sprinting });
+    if (r.cue) {
+      feel(r, r.cue, me);
+      r.cue = null;
+    }
+  }
+}
+/** stopped at the line of a stage, or waiting for friends */
+function holding() {
+  const p = holds.at,
+    e = holds.step(
+      DT,
+      me,
+      rivals.filter((r) => r.human && r.remote && r.finishTime == null && !r.evac).map((r) => r.dist),
+    );
+  if (!e) return;
+  if (e === 'hold') {
+    const name = track.course.names?.[p.stage];
+    if (p.top && holds.late) {
+      me.time += holds.late;
+      me.lateBy = (me.lateBy || 0) + holds.late;
+      hud.say(`${holds.late} s late: added to your time`, true, 3);
+    } else if (net?.on && track.stages.length)
+      hud.say(p.top ? 'waiting for everyone at the start' : 'waiting for everyone: you climb together', false, 6);
+    else if (p.top) hud.say(`stage ${p.stage + 1}${name ? `: ${name}` : ''}`, true, 2);
+  } else if (e === 'climb') hud.say('everyone is here: up to the next stage', false, 3);
+  else if (e === 'go') {
+    me.wentAt = me.time;
+    if (opts.gears === 'auto') me.launch();
+    hud.say('go', true, 1);
+    sound.play('go');
+  } else {
+    hud.say(String(e), true, 0.9);
+    if (!sound.count(e) && e <= 5) sound.play('beep');
+  }
+}
+/** the clock in front of the rider at the start of a stage, and the same one on your screen */
+function showDue() {
+  const p = holds?.at,
+    on = mode === 'race' && !!p && p.top && !me.finished && !me.evac;
+  hud.due(p?.stage, on && !holds.held ? holds.due : null);
+  if (!staged()) return;
+  const left = on ? (holds.held ? holds.left : holds.due) : (heat?.hold ?? null);
+  if (me.wentAt != null && me.time - me.wentAt < 1.5 && !holds?.held) world.dueClock('go', '#5dff86');
+  else if (left == null) world.dueClock(on && holds.held ? 'wait' : '--:--', '#ffb52e');
+  else if (on && !holds.held) {
+    const s = Math.ceil(Math.abs(left));
+    world.dueClock(
+      `${left < 0 ? '+' : ''}${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`,
+      left < 0 ? '#ff5a46' : '#ffb52e',
+    );
+  } else world.dueClock(String(Math.max(1, Math.min(HOLD.count, Math.ceil(left)))), '#5dff86');
 }
 const order = () =>
   watching
@@ -472,7 +631,7 @@ function start(watch = false, online = null, quick = false) {
   weather.start(online?.sky || opts.weather);
   mode = online ? 'wait' : 'count';
   count = quick ? 2.4 : 3.6;
-  startGate = trial() ? new StartGate(quick ? START.open + 1 : START.from) : null; // starting again: no need to wait the whole ten seconds
+  startGate = trial() && !staged() ? new StartGate(quick ? START.open + 1 : START.from) : null; // starting again: no need to wait the whole ten seconds
   me.inGate = !!startGate;
   raceT = falls = 0;
   rung = new Set();
@@ -545,7 +704,11 @@ function pause(on = live()) {
     document.body.dataset.mode = 'race';
   }
 }
-const bests = () => bestOf({ ...opts, laps: laps() }, mode === 'menu' ? null : weather.kind);
+const bests = () =>
+  bestOf(
+    { ...opts, dark: dark(), laps: staged() ? `s${track.stages.length}` : laps() },
+    mode === 'menu' ? null : weather.kind,
+  );
 /** the end of a watched race: everyone home, or half a minute after the winner */
 function results() {
   $('next').hidden = true;
@@ -564,7 +727,7 @@ function results() {
   $('rtime').textContent = fmt(rows[0].t);
   $('rows').innerHTML = table(rows);
   $('stats').textContent =
-    `${track.course.label}, ${track.run ? 'one run' : `${opts.laps} ${opts.laps === '1' ? 'lap' : 'laps'}`}. ${falls} ${falls === 1 ? 'fall' : 'falls'}.`;
+    `${track.course.label}, ${staged() ? `${track.stages.length} ${track.stages.length === 1 ? 'stage' : 'stages'}` : track.run ? 'one run' : `${opts.laps} ${opts.laps === '1' ? 'lap' : 'laps'}`}. ${falls} ${falls === 1 ? 'fall' : 'falls'}.`;
   $('again').textContent = 'watch again';
 }
 const safe = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`),
@@ -651,11 +814,24 @@ function finish() {
   $('rtitle').textContent = solo() ? 'practice done' : nth(place) + ' place';
   $('rtime').textContent = fmt(me.total) + (pb ? ' · personal best' : ` · best ${fmt(old)}`) + ` (${label})`;
   $('rows').innerHTML = table(rows);
-  $('stats').textContent = [me.lapTimes.length > 1 ? `fastest lap ${fmt(Math.min(...me.lapTimes))}` : '', ...tally(me)]
+  $('stats').textContent = [
+    stageTimes(),
+    me.lapTimes.length > 1 ? `fastest lap ${fmt(Math.min(...me.lapTimes))}` : '',
+    ...tally(me),
+  ]
     .filter(Boolean)
     .join(' · ');
 }
 
+/** an enduro, stage by stage */
+function stageTimes() {
+  if (track.stages.length < 2) return '';
+  const at = [0, ...(me.board || []).map((b) => b.t), me.total];
+  return `stages ${at
+    .slice(1)
+    .map((t, i) => (t - at[i]).toFixed(1))
+    .join(' / ')} s`;
+}
 /** how the ride went, leaving out what did not happen */
 function tally(r) {
   const n = (k, one, many) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
@@ -663,6 +839,7 @@ function tally(r) {
     ...(r.crashes ? n(r.crashes, 'crash', 'crashes') : ['no crashes']),
     ...n(r.punctures, 'puncture', 'punctures'),
     ...n(r.chains, 'snapped chain', 'snapped chains'),
+    ...(r.lateBy ? [`${r.lateBy} s of penalties for being late`] : []),
     ...(r.bestAir >= 0.3 ? [`longest air ${r.bestAir.toFixed(1)} s`] : []),
   ];
 }
@@ -885,7 +1062,7 @@ document.querySelectorAll('[data-opt]').forEach((g) => {
       g.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.value === String(opts[k])));
   g.addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (!b || (net?.role === 'guest' && ['course', 'weather', 'laps', 'level'].includes(k))) return;
+    if (!b || (net?.role === 'guest' && ['course', 'weather', 'laps', 'stages', 'time', 'level'].includes(k))) return;
     queueMicrotask(() => net?.changed());
     if (k === 'course') {
       if (b.value !== opts.course) {
@@ -898,16 +1075,17 @@ document.querySelectorAll('[data-opt]').forEach((g) => {
     }
     opts[k] = b.value;
     sync();
-    if (['laps', 'weather', 'descents'].includes(k)) courseCard();
+    if (k === 'stages' && stale()) swapCourse();
+    if (['laps', 'weather', 'time', 'descents'].includes(k)) courseCard();
     if (k === 'brakes') brakeKeys();
-    if (['bike', 'front', 'rear', 'susp', 'shock', 'post'].includes(k)) garage(true);
+    if (['bike', 'front', 'rear', 'susp', 'shock', 'post', 'insert'].includes(k)) garage(true);
     if (k === 'weather') weather.start(b.value === 'changeable' || b.value === 'random' ? 'sun' : b.value);
   });
   sync();
   syncs.push(sync);
 });
 // modes: each remembers the course you last picked in it
-const lastOf = { xco: 'loam', four: 'fourcross', down: 'blackrun' };
+const lastOf = { xco: 'loam', enduro: 'finale', four: 'fourcross', down: 'blackrun' };
 $('modes').innerHTML = Object.entries(MODES)
   .map(([k, v]) => `<button value="${k}">${v}</button>`)
   .join('');
@@ -921,7 +1099,13 @@ function folds() {
   const open = (k) => (store.get(k) ?? store.get('loam.more')) === '1',
     more = open('loam.more'),
     tune = open('loam.tune'),
-    kind = kindOf(opts.course);
+    kind = kindOf(opts.course),
+    night = opts.time === 'night' && kind === 'enduro';
+  document.querySelector('[data-opt=weather] [value=dusk]').hidden = night; // there is no golden hour after dark
+  if (night && opts.weather === 'dusk') {
+    opts.weather = 'sun';
+    syncs.forEach((f) => f());
+  }
   $('more').hidden = !more;
   $('tune').hidden = !tune;
   for (const [b, t, on] of [
@@ -937,7 +1121,7 @@ function folds() {
   $('tunesum').textContent = tune
     ? ''
     : [
-        kind === 'xco' ? NAMES('bike') : { four: 'enduro bike', down: 'downhill bike' }[kind],
+        kind === 'xco' ? NAMES('bike') : { four: 'enduro bike', enduro: 'enduro bike', down: 'downhill bike' }[kind],
         NAMES('front') + ' and ' + NAMES('rear') + ' tyres',
       ].join(' · ');
 }
@@ -978,7 +1162,6 @@ $('relearn').onclick = () => {
 $('next').onclick = (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (newHere && !met.size && opts.level === 'normal') opts.level = 'easy'; // a first race is easier to like when it can be won
   rideOn(b.value);
 };
 // course picker
@@ -999,6 +1182,7 @@ function courseCard() {
     d += `${i ? 'L' : 'M'}${X[i].toFixed(0)} ${Z[i].toFixed(0)}`;
   folds();
   $('lapbox').hidden = !!track.run;
+  $('stagebox').hidden = $('timebox').hidden = !staged();
   const kind = kindOf(built);
   document.querySelectorAll('.feed').forEach((e) => (e.hidden = kind === 'down'));
   lastOf[kind] = built;
@@ -1013,18 +1197,26 @@ function courseCard() {
   $('cplace').textContent = c.place;
   $('cnote').textContent = c.note;
   $('cstats').textContent =
-    `${track.run ? `${Math.round(track.run / 10) * 10} m long · ${Math.round(track.py[0] - track.samp(track.py, track.run))} m down` : `${(track.L / 1000).toFixed(1)} km lap · ${Math.round(track.climb)} m climbing`}${best ? ` · best ${fmt(best)} (${mine.label})` : before ? ` · earlier best ${fmt(before)}` : ''}`;
+    `${staged() ? stageLine() : track.run ? `${Math.round(track.run / 10) * 10} m long · ${Math.round(track.py[0] - track.samp(track.py, track.run))} m down` : `${(track.L / 1000).toFixed(1)} km lap · ${Math.round(track.climb)} m climbing`}${best ? ` · best ${fmt(best)} (${mine.label})` : before ? ` · earlier best ${fmt(before)}` : ''}`;
   $('cmap').setAttribute('viewBox', `${x0 - 14} ${z0 - 14} ${x1 - x0 + 28} ${z1 - z0 + 28}`);
   const big = Math.max(1, Math.max(x1 - x0, z1 - z0) / 330);
   $('cmap').innerHTML =
     `<path d="${d}${track.run ? '' : 'Z'}" style="stroke-width:${(6 * big).toFixed(1)}"/><circle cx="${X[0]}" cy="${Z[0]}" r="${(11 * big).toFixed(1)}"/>`;
+}
+/** what the menu says about an enduro */
+function stageLine() {
+  const n = track.stages.length,
+    m = track.stages.reduce((t, [a, b]) => t + b - a, 0);
+  let up = 0;
+  for (let s = 1; s < track.run; s++) up += Math.max(0, track.samp(track.py, s) - track.samp(track.py, s - 1));
+  return `${n} ${n === 1 ? 'stage' : 'stages'}, ${Math.round(m / 10) * 10} m against the clock${` · ${Math.round(up / 5) * 5} m to climb`}`;
 }
 function swapCourse() {
   const l = $('loading');
   l.hidden = false;
   setTimeout(() => {
     l.hidden = true;
-    if (built === opts.course || mode !== 'menu') return;
+    if (!stale() || mode !== 'menu') return;
     build();
     menu();
     garage(false);
@@ -1046,6 +1238,8 @@ function garage(rebuild) {
   $('suspnote').textContent = SUSP[opts.susp].note;
   if (!POSTS[opts.post]) opts.post = DEFAULT.post;
   $('postnote').textContent = POSTS[opts.post].note;
+  if (!INSERTS[opts.insert]) opts.insert = DEFAULT.insert;
+  $('insertnote').textContent = INSERTS[opts.insert].note;
   const kind = kindOf(opts.course),
     ride = bikeFor(kind, opts),
     big = kind !== 'xco';
@@ -1329,6 +1523,13 @@ function atGate() {
   const use = both(inp, held);
   if (startGate.open && mode === 'count' && (use.pedal || use.sprint || auto)) mode = 'race'; // a foot stays on the ground until they push off
 }
+/** everybody's clock stops on their own climbs, not on mine */
+const ownClock = (r) => {
+  r.ride = (r.ride || 0) + (r.finishTime == null && track.timed(r.dist) ? DT : 0);
+  r.after ||= []; // their time after each stage
+  if (r.dist > marks()[r.after.length]) r.after.push(r.ride);
+  return r.ride;
+};
 function sim() {
   const env = weather.env,
     racing = mode === 'race' || mode === 'done';
@@ -1339,7 +1540,8 @@ function sim() {
     count -= DT;
     const n = Math.ceil(count);
     // cross-country: foot up on three, and everyone balances on the spot until the off
-    if (!track.course.kind) for (const r of [me, ...rivals]) r.poise = count > 0 && n <= 3 ? 3 - count + DT : 0;
+    if (!track.course.kind || staged())
+      for (const r of [me, ...rivals]) r.poise = count > 0 && n <= 3 ? 3 - count + DT : 0;
     if (n !== b && n > 0 && n <= 3) {
       hud.say(String(n), true, 0.9);
       sound.play('beep');
@@ -1355,21 +1557,26 @@ function sim() {
   if (watching && mode !== 'menu') return simWatch(env);
   if (mode === 'menu' && track.run && me.dist > track.run + 25) return setup(true); // back to the top for the riders behind the menu
   const stop = mode === 'done' && track.run && me.dist > track.run + 20 + my * 3,
+    wait = mode === 'race' && holds?.stops(me),
     use = stop
       ? { steer: 0, brake: true }
-      : mode === 'menu' || mode === 'done' || auto
-        ? autopilot(me, env, mode === 'done' ? 0.6 : 0.9)
-        : both(inp, held);
+      : wait
+        ? holds.use(me, autopilot(me, env, 0.5).steer)
+        : mode === 'menu' || mode === 'done' || auto
+          ? autopilot(me, env, mode === 'done' ? 0.6 : 0.9)
+          : both(inp, held);
   me.draft = ghosts() ? 0 : shelter(me, rivals);
   if (use.mine && opts.gears === 'auto') me.autoShift(DT, use.pedal);
   if (use.mine && opts.feed === 'auto') nibble(me);
   me.step(DT, use, env);
+  if (holds && mode === 'race') holding();
+  if (mode === 'race' || mode === 'done') pushOn(env);
   const field = [me, ...rivals];
   for (const r of rivals)
     r.step(
       DT,
       env,
-      me.finished || me.evac ? ((finishT += DT / rivals.length), me.time + finishT) : me.time,
+      staged() ? ownClock(r) : me.finished || me.evac ? ((finishT += DT / rivals.length), me.time + finishT) : me.time,
       mode === 'menu' ? 999 : me.laps,
       ghosts() ? [r] : field,
     );
@@ -1378,15 +1585,20 @@ function sim() {
       feel(r, r.cue, me);
       r.cue = null;
     }
-  if (!rivals.length && (me.finished || me.evac)) finishT += DT;
+  if ((staged() || !rivals.length) && (me.finished || me.evac)) finishT += DT;
   if (racing) for (const r of field) if (!r.remote) feel(r, celebrate(r, field, me.laps, DT), me);
   if (mode === 'race') lastLap(field, me.laps);
   if (racing) {
     timing(field);
     news(me);
   }
+  if (staged() && mode === 'race' && !clocks.length && me.dist > marks()[split]) {
+    (me.board ||= []).push({ t: me.time });
+    split++;
+    hud.say(`stage ${split} done`, true, 2);
+  }
   if (clocks.length && mode === 'race') {
-    if (split < 3 && me.dist > SPLITS[split] * track.run) {
+    if (me.dist > marks()[split]) {
       const best = Math.min(...clocks.map((c) => c.splits[split])),
         off = me.time - best;
       race.place = 1 + clocks.filter((c) => c.splits[split] < me.time).length;
@@ -1394,6 +1606,7 @@ function sim() {
       me.splitAt = me.time;
       (me.board ||= []).push({ off, place: race.place, t: me.time });
       split++;
+      if (staged()) hud.say(`stage ${split} done · ${nth(race.place)}`, true, 2.4);
       world.react('wild', off < 0 ? 1 : 0.4);
     }
   }
@@ -1503,14 +1716,39 @@ function simWatch(env) {
   }
 }
 /** one step of the run that is being watched */
-function runStep(env) {
+function runStep(env, quiet = false) {
   const r = rivals[focus],
     down = r.state === 'crash';
-  heat.t += DT;
+  if (staged()) {
+    // they stop at the line of every stage too, and are counted down
+    const line = track.stages[r.stagesOn || 0]?.[0] - HOLD.line,
+      to = line - r.dist;
+    r.limit = to > 0 && to < 30 ? Math.max(0.5, Math.sqrt(2 * 2.2 * Math.max(0, to - 0.2))) : undefined;
+    if (heat.hold > 0) {
+      const was = Math.ceil(heat.hold),
+        n = Math.ceil((heat.hold -= DT));
+      if (n < was && n <= HOLD.count && !quiet) {
+        hud.say(n > 0 ? String(n) : 'go', true, 0.9);
+        if (n < 1) sound.play('go');
+        else if (!sound.count(n) && n <= 5) sound.play('beep');
+      }
+      r.dab = heat.hold > HOLD.stand ? 1 : 0;
+      r.poise = heat.hold <= HOLD.stand && heat.hold > 0 ? HOLD.stand - heat.hold + DT : 0;
+      if (heat.hold > 0) return '';
+      heat.hold = null;
+      r.dab = undefined;
+    } else if (to < 0.3) {
+      r.stagesOn = (r.stagesOn || 0) + 1;
+      r.v = 0;
+      heat.hold = HOLD.count + HOLD.read;
+      return '';
+    }
+  }
+  if (track.timed(r.dist)) heat.t += DT;
   r.step(DT, env, heat.t, 1, [r]);
   r.time = heat.t;
   r.splits ||= [];
-  if (r.splits.length < 3 && r.dist > SPLITS[r.splits.length] * track.run) {
+  if (r.dist > marks()[r.splits.length]) {
     r.splits.push(heat.t);
     return 'split';
   }
@@ -1593,7 +1831,7 @@ function arrived(r) {
 function nextRun() {
   if (++heat.n >= heat.list.length) return results();
   focus = heat.list[heat.n];
-  Object.assign(heat, { t: 0, wait: 2.6, off: null, place: 0 });
+  Object.assign(heat, { t: 0, wait: 2.6, off: null, place: 0, hold: null });
   view.pos = null;
   tv = null;
   view.yaw = rivals[focus].yaw;
@@ -1608,7 +1846,7 @@ function skipRun() {
   if (mode !== 'race') return;
   const r = rivals[focus];
   heat.wait = 0;
-  while (r.finishTime == null && heat.t < 400) runStep(weather.env);
+  for (let n = 0; r.finishTime == null && n < 900 / DT; n++) runStep(weather.env, true);
   r.finishTime ??= heat.t;
   r.events?.splice(0);
   nextRun();
@@ -1647,7 +1885,7 @@ function ceremony() {
   tagOf.clear();
   $('tags').replaceChildren();
   model.root.visible = false;
-  models.forEach((m) => (m.root.visible = false));
+  for (const m of [...models, ...traffic.map((q) => q.m)]) m.root.visible = false;
   model.firstPerson(false);
   pov = false;
   view.pos = null;
@@ -1801,6 +2039,7 @@ function tumbleView(f, dt, fresh) {
 }
 function riderView(dt, fresh) {
   const f = who();
+  lens3.going = f.v;
   whoModel().root.updateMatrixWorld(true);
   whoModel().eye(eye);
   if (f.state === 'crash') return tumbleView(f, dt, fresh);
@@ -1826,7 +2065,7 @@ function riderView(dt, fresh) {
     way = Math.cos(back);
   cam.rotation.set(
     (view.pitch - nosing(f) * 0.7) * way - lerp(0.1, 0.4, (way + 1) / 2) + noise(clock * 22, 3) * q,
-    look + back + Math.PI,
+    look + back + (whoModel().glance || 0) * 0.32 * (1 - Math.min(1, Math.abs(back))) + Math.PI, // a camera on the helmet turns with the head, into the corner
     view.roll * way + noise(clock * 19, 7) * q,
     'YXZ',
   );
@@ -1988,6 +2227,7 @@ function prizes(dt) {
   world.fade.value.set(0, 0, 1e4);
   mechanics.forEach((m) => m.update(dt, star, model));
   ground.step(dt, track, star.s, renderer.domElement.height);
+  if (lamps.on) lamps.flood(cam, star);
   weather.update(dt, cam, star);
   world.update(clock, star, weather.wet);
   sound.update(star, airs(), world.crowdAt(star.x, star.z), true, null, around(star));
@@ -2001,7 +2241,7 @@ function frame(dt) {
   if (offerAt && clock > offerAt) offer();
   acc += dt;
   while (acc >= DT) {
-    smoothly.note([me, ...rivals]);
+    smoothly.note([me, ...rivals, ...traffic.map((q) => q.r)]);
     sim();
     acc -= DT;
   }
@@ -2037,10 +2277,11 @@ function frame(dt) {
           : `no. ${r.number ?? grid[r.slot]?.number ?? 1}`,
     );
   }
+  showDue();
   if (startGate) world.startClock(startGate, dt, me.s < 60 ? fmt(me.time) : world.clock?.text || '');
   else world.openGate(mode === 'count' || mode === 'wait' || (mode === 'pause' && pausedIn === 'count') ? 0 : 1, dt);
   if (stage) return prizes(dt);
-  smoothly.apply([me, ...rivals], acc / DT);
+  smoothly.apply([me, ...rivals, ...traffic.map((q) => q.r)], acc / DT);
   const still = mode === 'pause' ? 0 : dt;
   if (!watching) {
     model.update(me, still);
@@ -2065,7 +2306,15 @@ function frame(dt) {
       m.update(r, still);
     }
   });
+  for (const { r, m, on } of traffic) {
+    m.far = Math.hypot(r.x - cam.position.x, r.z - cam.position.z);
+    m.root.visible = on && m.far < 170;
+    if (!m.root.visible) continue;
+    m.detail(m.far);
+    m.update(r, still);
+  }
   ground.step(still, track, who().s, renderer.domElement.height);
+  lampsOn();
   if (weather.update(still, cam, who()) && (mode === 'race' || mode === 'done')) sound.play('thunder');
   world.update(clock, mode === 'menu' ? null : who(), weather.wet);
   if (watching) {
@@ -2119,6 +2368,14 @@ function frame(dt) {
       : n
         ? gapTo(n, me, i)
         : 'practice';
+    if (staged() && net?.on) {
+      // by the clock, stage by stage: who is further down the hill says nothing here
+      const mine = me.finished ? me.total : me.board?.at(-1)?.t,
+        theirs = rivals.map((r) => (me.finished ? r.finishTime : r.after?.[split - 1])).filter((q) => q != null);
+      race.place = mine == null ? '–' : 1 + theirs.filter((q) => q < mine).length;
+      const off = mine - Math.min(...theirs);
+      race.gap = mine == null || !theirs.length ? 'against the clock' : `${signed(off)} s on the best`;
+    }
     hud.update(still, me, race, cam);
     hud.timed(clocks.length ? plate(me, me.finished ? me.total : me.time) : null);
     hud.coach(still, me, solo() ? opts : null, watching ? null : opts, tutor);
@@ -2272,6 +2529,8 @@ net = new Online({
     course: (v) => Object.hasOwn(COURSES, v),
     weather: (v) => Object.hasOwn(WEATHER, v) || v === 'changeable' || v === 'random',
     laps: (v) => ['1', '2', '3', '5'].includes(v),
+    stages: (v) => ['1', '2', '3', '4', '5'].includes(v),
+    time: (v) => v === 'day' || v === 'night',
     level: (v) => Object.hasOwn(SKILL, v),
     sky: (v) => (Object.hasOwn(WEATHER, v) ? v : null),
   },
@@ -2279,7 +2538,7 @@ net = new Online({
     Object.assign(opts, s);
     if (rig()) queueMicrotask(() => net.changed());
     syncs.forEach((f) => f());
-    if (built !== opts.course) {
+    if (stale()) {
       if (now) build();
       else if (mode === 'menu') swapCourse();
     } else if (mode === 'menu') {

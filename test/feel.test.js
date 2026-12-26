@@ -659,3 +659,81 @@ test('snow and ice: less grip than dry ground, a frozen puddle has least of all,
     assert.ok(on({ ...DRY, ice: 1 }) > on({ ...DRY, wet: 1 }));
   }
 });
+
+test('a flat tyre: only the rubber gives, the rim and spokes keep their shape', async () => {
+  const { makeWheel, deflate } = await import('../src/bike.js');
+  const w = makeWheel('mixed'),
+    u = w.userData;
+  for (const down of [true, false]) {
+    w.rotation.x = 1.3;
+    deflate(w, 1, down);
+    const a = u.full.attributes.position,
+      b = w.geometry.attributes.position;
+    let moved = 0,
+      low = 0,
+      wide = 0;
+    for (let i = 0; i < a.count; i++) {
+      const r = Math.hypot(a.getY(i), a.getZ(i)),
+        by = Math.hypot(a.getX(i) - b.getX(i), a.getY(i) - b.getY(i), a.getZ(i) - b.getZ(i));
+      if (r <= u.rim) assert.ok(by < 1e-6, 'the rim stays round');
+      else if (by > 1e-4) moved++;
+      low = Math.min(low, b.getY(i) * Math.cos(1.3) - b.getZ(i) * Math.sin(1.3));
+      if (r > u.rim) wide = Math.max(wide, Math.abs(b.getX(i)) / Math.max(1e-3, Math.abs(a.getX(i))));
+    }
+    assert.ok(moved > 200);
+    if (down) assert.ok(low > -u.rim - 0.03 && wide > 1.4, `${low} ${wide}`);
+  }
+  deflate(w, 0);
+  assert.equal(w.geometry, u.full);
+});
+
+test('nothing in the game overwrites a function of the picture', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  for (const [, name] of main.matchAll(/lens3\.(\w+) = /g))
+    assert.ok(typeof Lens.prototype[name] !== 'function', `lens3.${name} is a function`);
+});
+
+test('riders look along the trail and into the corner, in every discipline', async () => {
+  const { cornering, LOOK } = await import('../src/physics.js'),
+    { COURSES } = await import('../src/courses.js');
+  for (const id of ['loam', 'finale', 'blackrun', 'fourcross']) {
+    const V = new Track(COURSES[id]),
+      end = V.run || V.L;
+    let left = 0,
+      right = 0;
+    for (let s = 30; s < end - 30; s += 3) {
+      const p = V.at(s),
+        r = { t: V, s, d: 0, x: p.x, z: p.z, yaw: p.th, v: 9, state: 'ride' },
+        g = cornering(r),
+        k = V.samp(V.k, s + 5);
+      assert.ok(Math.abs(g) <= LOOK.most);
+      assert.equal(cornering({ ...r, state: 'crash' }) + 0, 0);
+      const steady = [2, 4, 6, 8, 10].every((a) => V.samp(V.k, s + a) * k > 0 && Math.abs(V.samp(V.k, s + a)) > 0.04);
+      if (!steady) continue;
+      const q = V.at(s + 12),
+        way = Math.sign(Math.sin(q.th - p.th));
+      assert.equal(Math.sign(g), way, `${id} ${s}`);
+      if (g > 0) left++;
+      else right++;
+    }
+    assert.ok(left + right > 2, id);
+  }
+});
+
+test('arrow keys ease the bars over: a tap is a small correction, and there is no overshoot', async () => {
+  const { Rider } = await import('../src/physics.js'),
+    V = new Track((await import('../src/courses.js')).COURSES.loam),
+    r = new Rider(V, { s: 20, d: 0, rng: () => 0.5 }),
+    keys = (sec, want) => {
+      let at;
+      for (let i = 0; i < Math.round(sec / DT); i++) at = r._keys(want, DT);
+      return at;
+    };
+  const tap = keys(0.08, 1);
+  assert.ok(tap > 0.05 && tap < 0.35, `tap ${tap}`);
+  assert.ok(Math.abs(keys(0.8, 0)) < 0.01);
+  assert.ok(keys(0.2, 1) < 0.8, 'not at once');
+  assert.ok(keys(0.4, 1) > 0.9, 'but soon');
+  assert.ok(keys(0.35, -1) < -0.7, 'quick from side to side');
+  for (let i = 0; i < 1 / DT; i++) assert.ok(r._keys(0, DT) < 0.03, 'does not swing past the middle');
+});

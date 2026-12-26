@@ -1,7 +1,7 @@
 // A rider steered from another browser, and the few numbers that describe one on the wire.
 import { clamp, lerp, angDiff } from './track.js';
 import { Rival, chassis } from './physics.js';
-import { DEFAULT, TYRES, BIKES, SUSP, SHOCKS, POSTS } from './setup.js';
+import { DEFAULT, TYRES, BIKES, SUSP, SHOCKS, POSTS, INSERTS } from './setup.js';
 
 export const RIVALS = [
   ['Schattner', '#4fb6d8', 1, '#d9a07a'],
@@ -35,6 +35,16 @@ export const NAMES = {
     'Rhona Atherley',
     'Lorenz Vernick',
     'Asher Vermont',
+  ],
+  enduro: [
+    'Rory Maddern',
+    'Isolde Courvane',
+    'Hatty Harndell',
+    'Jesper Melmer',
+    'Slade Ruddick',
+    'Morwen Charrel',
+    'Richie Rudkin',
+    'Eddy Mastren',
   ],
   four: [
     'Tomik Slavan',
@@ -113,6 +123,7 @@ export function clean(p) {
       post: b.post === 'fixed' ? 'fixed' : DEFAULT.post,
       front: pick(b.front, TYRES, DEFAULT.front),
       rear: pick(b.rear, TYRES, DEFAULT.rear),
+      insert: pick(b.insert, INSERTS, DEFAULT.insert),
       sagF: 0,
       sagR: 0,
     },

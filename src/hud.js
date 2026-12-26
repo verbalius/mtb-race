@@ -2,6 +2,7 @@ import { clamp, lerp } from './track.js';
 import { TIPS, HOLD, tipsOn, tipAt, SAVE, tiring } from './tips.js';
 import { keys } from './keys.js';
 import { calm } from './settings.js';
+import { whereabouts } from './enduro.js';
 import { mendTime, HEART, gearsOf } from './physics.js';
 const PW = 230; // width of the elevation graph beside the map
 const $ = (id) => document.getElementById(id);
@@ -192,7 +193,7 @@ export class Hud {
       return e;
     };
     $('tvsplits').replaceChildren(
-      ...(q.splits.length ? [put('div', 'ttl', 'intermediate')] : []),
+      ...(q.splits.length ? [put('div', 'ttl', this.t.stages.length ? 'after stage' : 'intermediate')] : []),
       ...q.splits.map((s, i) => {
         const w = splitRow(s);
         return put(
@@ -203,6 +204,17 @@ export class Hud {
         );
       }),
     );
+  }
+  /** enduro: how long you still have to get to the next start. `left` in seconds, below zero when late; null hides it */
+  due(stage, left) {
+    const on = left != null;
+    if (this.cache.dueOn !== on) $('due').hidden = !(this.cache.dueOn = on);
+    if (!on) return;
+    const s = Math.abs(left < 0 ? Math.floor(left) : Math.ceil(left)),
+      cls = left < 0 ? 'late' : left < 15 ? 'soon' : '';
+    this.txt('duesay', left < 0 ? `late for stage ${stage + 1}` : `start of stage ${stage + 1} in`);
+    this.txt('duet', `${left < 0 ? '+' : ''}${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+    if (this.cache.duecls !== cls) $('due').className = this.cache.duecls = cls;
   }
   /** a number that has just changed jumps a little, in a colour that says whether that is good */
   _pop(id, color) {
@@ -300,9 +312,11 @@ export class Hud {
     this.txt('field', '/' + field);
     this.txt(
       'lapno',
-      this.t.run
-        ? `${Math.round(Math.max(0, this.t.run - Math.max(0, r.dist)))} m to go`
-        : `lap ${Math.min(r.lap + 1, r.laps)}/${r.laps}`,
+      this.t.stages.length
+        ? whereabouts(this.t, r.dist)
+        : this.t.run
+          ? `${Math.round(Math.max(0, this.t.run - Math.max(0, r.dist)))} m to go`
+          : `lap ${Math.min(r.lap + 1, r.laps)}/${r.laps}`,
     );
     this.txt('clock', fmt(r.time));
     this.txt('gap', gap);
@@ -485,7 +499,11 @@ export class Hud {
       cls = 'alert';
     }
     if (r.limp && r.state === 'ride' && !r.finished && (!c || r.time - r.limpT < 6))
-      ((c = `${r.limp} tyre is flat: ride on gently, or brake to a stop to fix it`), (d = ''), (cls = 'alert'));
+      ((c = r.padded
+        ? `${r.limp} tyre is flat, but the insert holds: ride on with care, or stop anywhere to fix it`
+        : `${r.limp} tyre is flat: ride on gently, or brake to a stop to fix it`),
+        (d = ''),
+        (cls = 'alert'));
     if (r.evac) c = d = cls = '';
     this.txt('note', c);
     this.txt('noted', d);
@@ -521,9 +539,11 @@ export class Hud {
       'lapno',
       done
         ? 'finished'
-        : this.t.run
-          ? `${Math.round(Math.max(0, this.t.run - r.dist))} m to go`
-          : `lap ${clamp(Math.floor(r.dist / this.t.L) + 1, 1, laps)}/${laps}`,
+        : this.t.stages.length
+          ? whereabouts(this.t, r.dist)
+          : this.t.run
+            ? `${Math.round(Math.max(0, this.t.run - r.dist))} m to go`
+            : `lap ${clamp(Math.floor(r.dist / this.t.L) + 1, 1, laps)}/${laps}`,
     );
     this.txt('clock', fmt(done ? r.finishTime : time));
     this.txt('gap', race.gap);
@@ -585,6 +605,26 @@ export class Hud {
       g.fillRect(x - 4, y - 1.4, 8, 2.8);
       g.fillRect(x - 1.4, y - 4, 2.8, 8);
     }
+    // where each stage starts, with its number, and a flag where it ends
+    T.stages.forEach(([a, b], i) => {
+      const e = T.at(b),
+        [u, v] = this.pt(e.x, e.z),
+        q = T.at(a),
+        [x, y] = this.pt(q.x, q.z);
+      g.fillStyle = '#1d2c2b';
+      g.fillRect(u - 4.5, v - 4.5, 9, 9);
+      for (let k = 0; k < 9; k++) {
+        g.fillStyle = k % 2 ? '#1d2c2b' : '#fff8ea';
+        g.fillRect(u - 3.6 + (k % 3) * 2.4, v - 3.6 + Math.floor(k / 3) * 2.4, 2.4, 2.4);
+      }
+      dot(g, x, y, '#fff8ea', 7);
+      dot(g, x, y, '#2f7d5a', 6);
+      g.fillStyle = '#fff8ea';
+      g.font = '700 9px "Avenir Next","Segoe UI",sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(i + 1, x, y + 0.5);
+    });
     for (const o of race.rivals) dot(g, ...this.pt(o.x, o.z), o.color, 3);
     const m = this.pt(r.x, r.z);
     dot(g, ...m, '#fff8ea', 6);
@@ -604,6 +644,10 @@ export class Hud {
     for (const z of T.zones) {
       p.fillStyle = '#4fb6d8';
       p.fillRect((z.s0 / T.L) * PW, 58, Math.max(5, ((z.s1 - z.s0) / T.L) * PW), 6);
+    }
+    for (const [a, b] of T.stages) {
+      p.fillStyle = '#5fc48f';
+      p.fillRect(at(a), 61, at(b) - at(a), 3); // the part of the hill that counts
     }
     for (const o of race.rivals) dot(p, at(o.s), this.py(o.s) - 3, o.color, 2.5);
     dot(p, x, this.py(r.s) - 4, r.color || '#dc4a38', 5);

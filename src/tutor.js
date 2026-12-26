@@ -107,6 +107,26 @@ export const INTRO = {
       give: 8,
     },
   ],
+  enduro: [
+    {
+      key: 'stages',
+      say: () =>
+        'Enduro: you climb first, and only the stages count. The clock at the top says when to be there: every second late is added to your time.',
+      give: 8,
+    },
+    {
+      key: 'rider',
+      say: () =>
+        'You may cut a corner here if you can ride it. Fly, and you may catch someone in trouble: you shout “rider!”, they move over.',
+      give: 8,
+    },
+    {
+      key: 'ledges',
+      say: (o) =>
+        `Climbs are steep and rough.${o.gears === 'auto' ? '' : ' Take an easy gear with [Z],'} Keep pedalling over the ledges${o.feed === 'auto' ? '.' : ', and eat [C] and drink [D] on the way up.'}`,
+      give: 8,
+    },
+  ],
   four: [
     {
       key: 'gate',

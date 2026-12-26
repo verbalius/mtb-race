@@ -1,6 +1,6 @@
 # Loam: MTB racing
 
-A realistic mountain bike racing simulation in the browser, in three modes (cross-country, 4-cross and downhill): gears, stamina, weather, punctures and courses modelled on real World Cup venues.
+A realistic mountain bike racing simulation in the browser, in four modes (cross-country, enduro, 4-cross and downhill): gears, stamina, weather, punctures and courses modelled on real World Cup venues.
 
 **Play it: https://verbalius.github.io/mtb-race/** (needs a keyboard or gamepad; a phone can only watch races)
 
@@ -17,19 +17,20 @@ Or download `index.html` and open it. No server or internet needed.
 | Space | jump (bunny hop) | W | whip: hold it in the air, let go before you land |
 | T | microphone, when racing friends | Backspace | restart |
 
-On your first visit the game offers a riding lesson: the keys one at a time, each until you have used it, then a tip for every obstacle. You can repeat it from the settings. The first cross-country, 4-cross and downhill race each start with a few lines on what is new in them.
+On your first visit the game offers a riding lesson: the keys one at a time, each until you have used it, then a tip for every obstacle. You can repeat it from the settings. The first cross-country, enduro, 4-cross and downhill race each start with a few lines on what is new in them.
 
 Every key can be changed in the settings, and a gamepad works too, with analogue steering and brakes. The settings also hold the volumes, camera shake, motion blur and picture quality.
 
 ## Modes
 
 - **XCO**: laps against seven rivals, on the home course and five real World Cup outlines.
+- **Enduro**: eight places from the enduro world (Finale Ligure, Bielsko-Biała, Aletsch, Tweed Valley, Loudenvielle, Val di Fassa, Derby and Whistler; the stages wind like real trails there, the names and obstacles are invented) with one to five named, timed stages, five unless you choose. Every stage begins with a climb, the first one too: steep, technical and off the clock. At the top a marshal sits with the start list, and a clock in front of you counts down from five: a foot on the ground first, a track-stand from three. You have a time to be there: each second late, up to 60, is added to your result. The stages are narrow, twisty singletrack with rock gardens, tight rocks, chutes, small jumps, drops and steps in a different order on each; at Aletsch one runs along a bare ridge. The last ends in a round arena with a crowd and screens. The lowest total time wins, and you see your place after every stage.
 - **4-cross**: four invented tracks (bike park, stadium, alpine, pines). Four riders out of one gate, 450 to 560 m down over jumps, rollers and berms. First to the bottom wins.
 - **Downhill**: Fort William, Leogang, Mont-Sainte-Anne, Schladming, Vallnord and Snowshoe at half size, plus four invented courses, alone against the clock. The seven others (Goldwater, Hollenz, Seabrook and company, all invented) have already set their times, and you get your gap at three splits. With friends everyone goes together, as ghosts. When you watch, the eight ride one at a time, slowest first, with the camera on each run; → skips to the next rider. Trunks within reach wear blue crash pads, which forgive a slower knock, and Fort William starts on open moorland above the trees. The clock and the three splits are shown as on television: green when you are ahead of the best, red when behind, with your place.
 
-Each has its own bike and kit: cross-country race bikes, enduro bikes with knee pads for 4-cross, and downhill bikes with 200 mm of travel, built on the published size S4 numbers of the Specialized Demo 11. The last two wear full-face helmets.
+Each has its own bike and kit: cross-country race bikes, enduro bikes with knee pads for enduro and 4-cross, and downhill bikes with 200 mm of travel, built on the published size S4 numbers of the Specialized Demo 11. The last two wear full-face helmets.
 
-Set in `src/courses.js` by `kind` and `finish`. The real downhill routes are © OpenStreetMap contributors (ODbL), with heights from EU-DEM, SRTM and USGS; adjusted for the game: the downhills are half size with their gradient and forest exaggerated and their tightest turns opened up, and the obstacles are placed by hand.
+Set in `src/courses.js` by `kind` and `finish`. The enduro trails are drawn by `src/enduro.js`: every stage winds like a stretch of a real trail near the place it is named after (`src/trails.js`, © OpenStreetMap contributors, ODbL), and the climbs, gradients and obstacles are added from a seed. The real downhill routes are © OpenStreetMap contributors (ODbL), with heights from EU-DEM, SRTM and USGS; adjusted for the game: the downhills are half size with their gradient and forest exaggerated and their tightest turns opened up, and the obstacles are placed by hand.
 
 ## Practice
 
@@ -54,6 +55,12 @@ Pick "practice" as the course for a short lap (0.8 km, about two minutes) with e
 - Pump the waves, in all three modes: press ↑ as you come over each crest and let go on the way up. In rhythm every wave gives you speed; holding the key is just pedalling.
 - The g-force readout above the speed shows what you feel now, and the peak of the last few seconds.
 - In downhill with friends everyone is a see-through ghost: you see each other but never touch.
+- Enduro with friends: you are ghosts too. Everyone waits at the bottom so that you climb together, and again at the top so that you start the stage together (45 seconds at most).
+- Ride a stage much faster than everyone else (10% under the fastest rival's pace) and you may catch somebody who is in trouble and needs over twice the fastest time. You shout “rider!” by yourself as you come up behind; give them a moment to move to the edge, then go past. They are solid: run into them and either of you can go down.
+- In an enduro you may cut a corner between the trees, if you can ride it. On a downhill you go back to where you left the course.
+- Rock ledges on enduro climbs: take an easy gear and keep pedalling.
+- Tyre inserts (bike setup: none, front, rear or both) add a little weight. With one in the tyre you can ride on with a flat, a bit less stable, and stop anywhere to fix it, such as on a climb between stages.
+- An enduro makes you hungry and thirsty faster than a cross-country race. Eat (C) and drink (D) on the climbs, and refill at the feed zones on the climbs to stages 2 and 4.
 - Eating and drinking can be automatic (menu, more race options): the rider then does both in time, on calm pieces of trail. You still have to pass the feed zone for more. New players start with it on.
 - Food (C) is the only thing that refills the energy reserve. Drinking (D) only refills the water bar.
 - Water runs down faster when working hard and in the sun, slower in rain and fog. Below a quarter you weaken and steer badly; at zero there is almost no power left.
@@ -99,9 +106,14 @@ Pick "practice" as the course for a short lap (0.8 km, about two minutes) with e
 - Raw downhill ground takes speed off you above about 45 km/h, more so in the churned-up run-in to a chute. Running a little wide is forgiven: outside the glades the trees stand back from the trail.
 - Downhills have torn-up stretches and one to five steep chutes. Flying down a chute saves nothing: you pay for it on landing. Some cross-country descents have chutes and rough ground too.
 - Pick a man or a woman as your rider. Everybody races together and has the same power.
-- In the rider's view you hear the wind and your own breathing, and rough ground shakes the camera (the shake can be turned off in the settings). The sides of the picture streak past at speed while the trail ahead stays clear (part of the motion blur setting).
+- In the rider's view you hear the wind and your own breathing, and rough ground shakes the camera (the shake can be turned off in the settings). The sides of the picture streak past at speed while the trail ahead stays clear, more so the faster you go, and the picture bends like that of an action camera (the streaks are part of the motion blur setting).
 - The game draws at most 60 pictures a second, also on faster screens.
 - The crowd reacts: a gasp and hands up when you fall, wild for sprinting past a rival. A whip gets them going, and landing it straight makes them lose their minds: the bigger the whip, the louder, higher and longer.
+- Enduro can be raced at night: a wide lamp on the handlebar lights the ground and follows the front wheel, a narrow one on the helmet reaches further and follows the rider's eyes. Every rider has a red tail light. Floodlights stand at the feed zones and at the start and the end of every stage. Night times are kept apart from day ones.
+- Riders look along the trail and into the next corner; in the rider's view the camera turns a little with the head.
+- With automatic gears an enduro stage starts in 9th, for the way down.
+- The arrow keys ease the bars over: a tap is a small correction, holding the key turns further.
+- Rivals come in four levels in every discipline: easy, medium, hard and pro. Medium is the default: a clean ride ends mid-field, a really good one can win.
 - Everyone sprints off the line to reach the narrow trail first. On easy they give up sooner.
 - Rivals have an energy reserve too. Some start too fast and fade; everyone winds it up on the last lap and sprints for the line with whatever they have left.
 - Rushing through several gears uphill while still pedalling strains the chain: it crunches as a warning, then can snap, which means a repair. Lift off the pedals to shift safely.

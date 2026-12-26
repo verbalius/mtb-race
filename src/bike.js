@@ -4,7 +4,7 @@ import { Swarm } from './swarm.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, noise, smooth } from './track.js';
 import { smoothPaint as paint } from './world.js';
-import { knocked, nosing, TIMES, fallTime, mendTime } from './physics.js';
+import { cornering, knocked, nosing, TIMES, fallTime, mendTime } from './physics.js';
 import { Ragdoll, LooseBike, setBody } from './ragdoll.js';
 import { DEFAULT, BUILDS, makeSetup, GEO } from './setup.js';
 import { BANNER } from './courses.js';
@@ -811,6 +811,47 @@ const vm = plain({ kit: true }),
   steel = '#b9c1c4',
   paintwork = plain({ kit: true, gloss: 0.5 });
 
+/** A flat tyre. drop: how far the rim sinks onto it (m), wide: how much it bulges where it is squashed, slack: how much it shrinks all round while the wheel is off the ground */
+const FLAT = { drop: 0.04, wide: 0.75, slack: 0.014 };
+/** Lets the air out of a tyre: only the rubber gives, never the rim or the spokes. `f`: 0 full, 1 empty; `down`: is it standing on the ground? */
+export function deflate(wheel, f, down = true) {
+  const u = wheel.userData;
+  if (f < 0.01) {
+    if (wheel.geometry === u.soft) wheel.geometry = u.full;
+    return;
+  }
+  if (wheel.geometry === u.plain && u.plain !== u.full) return; // too far away to see
+  if (!u.soft) {
+    u.soft = u.full.clone();
+    const p = u.full.attributes.position;
+    u.rubber = [];
+    for (let i = 0; i < p.count; i++) if (Math.hypot(p.getY(i), p.getZ(i)) > u.rim) u.rubber.push(i);
+  }
+  const from = u.full.attributes.position,
+    to = u.soft.attributes.position,
+    cos = Math.cos(wheel.rotation.x),
+    sin = Math.sin(wheel.rotation.x),
+    floor = R - FLAT.drop * f;
+  for (const i of u.rubber) {
+    const x = from.getX(i),
+      y = from.getY(i),
+      z = from.getZ(i);
+    if (!down) {
+      const q = Math.hypot(y, z),
+        k = 1 - (FLAT.slack * f * (q - u.rim)) / (R - u.rim) / q;
+      to.setXYZ(i, x * (1 - 0.18 * f), y * k, z * k);
+      continue;
+    }
+    // turned to where it is now: below the floor it is pressed flat, and what is pressed goes out to the sides
+    const h = -(y * cos - z * sin),
+      l = y * sin + z * cos,
+      near = smooth((h - (R - 0.1)) / 0.07) * smooth((Math.hypot(y, z) - u.rim) / 0.02),
+      g = -Math.min(h, floor);
+    to.setXYZ(i, x * (1 + FLAT.wide * f * near), g * cos + l * sin, l * cos - g * sin);
+  }
+  to.needsUpdate = true;
+  wheel.geometry = u.soft;
+}
 /** Tyre with a real tread. The outside of the knobs is exactly R, so the wheel stands on the ground rather than in it. */
 export function makeWheel(tyre = 'semi') {
   const [w, tall] = {
@@ -941,6 +982,7 @@ export function makeWheel(tyre = 'semi') {
   const m = new THREE.Mesh(mergeGeometries(g.map((q) => (q.index ? q.toNonIndexed() : q))), vm);
   m.castShadow = true;
   m.userData.full = m.geometry;
+  m.userData.rim = rim + 0.012; // from here outwards it is all rubber
   m.userData.plain = mergeGeometries(
     [
       paint(new THREE.TorusGeometry(C, w * 1.06, 6, 22).rotateY(Math.PI / 2), '#2b3134'),
@@ -1470,6 +1512,28 @@ export const whoIs = (name) => {
   for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) % 9973;
   return h / 997;
 };
+let halo;
+/** the red glow around a tail light, shared by all of them */
+const glowing = () => {
+  if (halo) return halo;
+  const n = 64,
+    px = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const r = Math.hypot((i % n) - n / 2 + 0.5, Math.floor(i / n) - n / 2 + 0.5) / (n / 2),
+      k = Math.max(0, 1 - r) ** 2.6;
+    px.set([255, 40, 24, Math.round(255 * k)], i * 4);
+  }
+  const map = new THREE.DataTexture(px, n, n);
+  map.magFilter = map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return (halo = new THREE.SpriteMaterial({
+    map,
+    transparent: true,
+    opacity: 0.8,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }));
+};
 export class BikeModel {
   constructor(
     scene,
@@ -1717,6 +1781,7 @@ export class BikeModel {
       ],
       this.post,
     );
+    this.seatBack = on(-0.405); // where the tail light goes
     if (!plainPost) mesh([tube(seatAt(0.738), seatAt(0.764), 0.062, dark)], this.sprung);
     // rear: chainstays, seatstays and rocker link turn together on the main pivot
     this.swing = new THREE.Group();
@@ -3001,20 +3066,23 @@ export class BikeModel {
       limp = r.limp === true ? r.flat : r.limp,
       flat =
         (limp && (st !== 'run' || snapped)) ||
-        (!snapped && ((st === 'run' && done < 0.5) || (job >= 0 && job < JOB.off)));
+        (!snapped && ((st === 'run' && done < 0.82) || (job >= 0 && job < JOB.off)));
     for (const m of this.chain)
       m.visible = !(snapped && ((st === 'run' && done < 0.6) || (job >= 0 && job < JOB.fitted)));
     const back = ((snapped && limp) || r.flat) !== 'front',
       out = !snapped && job >= JOB.off && job < JOB.fitted;
     this.jobHub = back ? this.rearHub : this.hub;
-    for (const [h, y, mine] of [
-      [this.hub, FRONT.y - HEAD.y, !back],
-      [this.rearHub, REAR.y - PIVOT.y, back],
+    const upturned = st === 'run' && !snapped,
+      empty = upturned ? 1 - smooth((done - 0.42) / 0.4) : 1; // the pump fills it bit by bit
+    this.soft = [];
+    for (const [h, y, mine, w] of [
+      [this.hub, FRONT.y - HEAD.y, !back, this.front],
+      [this.rearHub, REAR.y - PIVOT.y, back, this.rear],
     ]) {
-      const f = flat && mine ? 1 : r.leak && on ? r.sag(h === this.hub ? 'front' : 'rear') : 0;
+      const f = flat && mine ? empty : r.leak && on ? r.sag(h === this.hub ? 'front' : 'rear') : 0;
       h.visible = !(out && mine);
-      h.scale.set(1 + 0.35 * f, 1 - 0.14 * f, 1);
-      h.position.y = y - 0.05 * f;
+      h.position.y = y - (upturned ? 0 : FLAT.drop * f); // the rim comes down, the wheel itself keeps its shape
+      this.soft.push([w, f, !upturned && st !== 'crash']);
     }
     this.over = clamp((this.over || 0) + (r.mending && done < 0.93 ? 1.5 : -1.5) * dt, 0, 1);
     if (r.mending && done > 0.82 && done < 0.92) this.spin += dt * 11; // a test spin
@@ -3025,6 +3093,7 @@ export class BikeModel {
     this.front.rotation.x = this.roll + (back ? 0 : this.spin);
     this.tail = (this.tail || 0) + ((r.wheelspin || 0) * dt) / R;
     this.rear.rotation.x += this.tail;
+    for (const [w, f, down] of this.soft) deflate(w, f, down);
     // bars turn as far as the corner needs: a lot at walking pace, a touch at speed, and into the slide when the tail steps out
     const bars = !on
       ? 0
@@ -3394,8 +3463,9 @@ export class BikeModel {
         }
       }); // out of reach: the shoulders come to the bar, never the hand off it
     this.fig.carry(r.snacks ?? (r.energy > 66 ? 2 : r.energy > 38 ? 1 : 0)); // rivals restock at feed zones too, so theirs follow their energy
+    this.glance = lerp(this.glance || 0, on && !stage ? cornering(r) : 0, Math.min(1, dt * 7));
     this.nod = -root.rotation.x * 0.6 - (r.action === 'drink' ? 0.42 : 0.06) * (this.sip || 0);
-    this.fig.draw(this.nod, on && this.peek > 0.01 ? smooth(this.peek) * 1.75 * this.side : 0);
+    this.fig.draw(this.nod, lerp(this.glance, 1.75 * (this.side || 1), on && this.peek > 0.01 ? smooth(this.peek) : 0));
     if (!r.mending) this.pump.visible = false;
     if (this.bottle) this.bottle.visible = r.action !== 'drink' || !on;
     for (const n in this.held) {
@@ -3686,6 +3756,51 @@ export class BikeModel {
     out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(back.clone().cross(ahead), back.clone(), ahead));
     return out.premultiply(this.fig.body.getWorldQuaternion(new THREE.Quaternion()));
   }
+  /** lamps for riding in the dark: a small one over the stem, another on top of the helmet */
+  lit(on) {
+    if (!on && !this.lamps) return;
+    this.lamps ||= [
+      [this.lever[0].parent, 0, 0.052, 0.035],
+      [this.fig.head, 0, 0.176, 0.05],
+    ].map(([to, x, y, z]) => {
+      const g = new THREE.Group(),
+        box = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.034, 0.058), mat('#1d2326')),
+        glass = new THREE.Mesh(
+          new THREE.CircleGeometry(0.0145, 16),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 9.6, 10.5), toneMapped: false }),
+        );
+      glass.position.z = 0.0296;
+      box.castShadow = false;
+      g.add(box, glass);
+      g.position.set(x, y, z);
+      to.add(g);
+      return g;
+    });
+    if (!this.tailLight) {
+      // and a red one under the back of the saddle, with a glow that can be seen from far off
+      this.tailLight = new THREE.Group();
+      const red = new THREE.Mesh(
+          new THREE.BoxGeometry(0.036, 0.03, 0.012),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 0.35, 0.2), toneMapped: false }),
+        ),
+        halo = new THREE.Sprite(glowing());
+      halo.scale.setScalar(0.42);
+      halo.position.z = -0.03;
+      this.tailLight.add(red, halo);
+      this.tailLight.position.set(0, 0.885, this.seatBack);
+      this.post.add(this.tailLight);
+    }
+    this.tailLight.visible = on;
+    this.lamps.forEach((g) => (g.visible = on));
+  }
+  /** where the bar lamp is; `way`, a direction seen from the lamp, is turned into one in the world */
+  barLamp(out, way) {
+    way.applyQuaternion(this.lamps[0].getWorldQuaternion(new THREE.Quaternion()));
+    return this.lamps[0].localToWorld(out.set(0, 0, 0.05));
+  }
+  helmetLamp(out) {
+    return this.lamps[1].localToWorld(out.set(0, 0, 0.05));
+  }
   /** fewer parts, shadows and tread blocks the further away it is (metres; below 0: everything) */
   detail(far) {
     const k = far < 0 ? 0 : far < 24 ? 1 : far < 60 ? 2 : 3;
@@ -3718,6 +3833,7 @@ export class BikeModel {
       }
       /* a moulded skin is shared with the next bike of its kind */ g.dispose();
       o.userData.full?.dispose();
+      o.userData.soft?.dispose();
       o.userData.plain?.dispose();
     });
     this.root.removeFromParent();

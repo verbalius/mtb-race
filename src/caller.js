@@ -21,6 +21,17 @@ export class Caller {
     this.synth = synth;
     synth?.getVoices?.(); // browsers fetch the list only once asked
   }
+  /** what a rider calls out on the trail, in their own kind of voice */
+  shout(text, volume, woman) {
+    const all = (this.synth?.getVoices() || []).filter((v) => /^en/i.test(v.lang)),
+      v = woman ? pick(all) : all.find((q) => MEN.test(q.name)) || pick(all);
+    if (!v || volume <= 0) return !!v;
+    const u = new SpeechSynthesisUtterance(text);
+    Object.assign(u, { voice: v, lang: v.lang, volume: Math.min(1, volume), rate: 1.25, pitch: woman ? 1.25 : 1.1 });
+    this.synth.cancel();
+    this.synth.speak(u);
+    return true;
+  }
   /** Says it at this volume. False if this browser has no voice, so that a beep can take over */
   say(text, volume) {
     const v = this.synth && text ? pick(this.synth.getVoices()) : null;

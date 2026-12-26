@@ -664,6 +664,34 @@
         background: rgba(255, 248, 234, 0.14);
         border-radius: 4px;
       }
+      #due {
+        position: absolute;
+        top: 96px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 7px 16px;
+        border-radius: 4px;
+        background: rgba(20, 34, 34, 0.78);
+        color: var(--cream);
+        font-size: 16px;
+        white-space: nowrap;
+      }
+      #due[hidden] {
+        display: none;
+      }
+      #due b {
+        font-size: 25px;
+        font-variant-numeric: tabular-nums;
+      }
+      #due.soon b {
+        color: #ffb52e;
+      }
+      #due.late b {
+        color: #ff8a76;
+      }
       #msg {
         position: absolute;
         top: 21%;
@@ -1674,6 +1702,7 @@
       </div>
       <div id="callout"><span id="note"></span><span id="noted"></span></div>
       <div id="tip"></div>
+      <div id="due" hidden><span id="duesay"></span><b id="duet"></b></div>
       <div id="msg" role="status"></div>
       <div id="balance"><i></i><b></b></div>
       <div id="nose"><i></i><b></b></div>
@@ -1713,6 +1742,17 @@
         </div>
       </div>
       <div class="pair">
+        <div class="o" id="stagebox" hidden>
+          <span>stages</span>
+          <div data-opt="stages">
+            <button value="1">1</button><button value="2">2</button><button value="3">3</button
+            ><button value="4">4</button><button value="5">5</button>
+          </div>
+        </div>
+        <div class="o" id="timebox" hidden>
+          <span>time</span>
+          <div data-opt="time"><button value="day">day</button><button value="night">night, with lamps</button></div>
+        </div>
         <div class="o" id="lapbox">
           <span>laps</span>
           <div data-opt="laps">
@@ -1723,8 +1763,8 @@
         <div class="o">
           <span>rivals</span>
           <div data-opt="level">
-            <button value="easy">easy</button><button value="normal">normal</button><button value="tough">tough</button
-            ><button value="hard">hard</button>
+            <button value="easy">easy</button><button value="medium">medium</button><button value="hard">hard</button
+            ><button value="pro">pro</button>
           </div>
         </div>
       </div>
@@ -1733,7 +1773,7 @@
         <div class="o">
           <span>weather</span>
           <div data-opt="weather">
-            <button value="sun">sun</button><button value="dusk">golden hour</button
+            <button value="sun">clear</button><button value="dusk">golden hour</button
             ><button value="overcast">overcast</button><button value="fog">fog</button><button value="rain">rain</button
             ><button value="storm">storm</button><button value="snow">snow</button><button value="ice">icy</button
             ><button value="changeable">changeable</button><button value="random">random</button>
@@ -1859,6 +1899,14 @@
           </div>
           <input class="bar" id="barR" type="range" min="17" max="35" step="1" aria-label="rear tyre pressure" />
           <div class="ends"><small>soft: more grip</small><small>hard: faster, fewer flats</small></div>
+        </div>
+        <div class="o">
+          <span>tyre inserts</span>
+          <div data-opt="insert">
+            <button value="none">none</button><button value="front">front</button><button value="rear">rear</button
+            ><button value="both">both</button>
+          </div>
+          <p id="insertnote"></p>
         </div>
         <dl>
           <dt>pedalling</dt>

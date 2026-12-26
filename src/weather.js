@@ -5,7 +5,7 @@ import { AIR, textures } from './surface.js';
 // si: strength of the sun; glow: how bright the sky is; cloud: how much of it is covered; from/reach/bend: where haze starts, how far you can see, how sharply it closes in; expose: the camera's exposure
 export const WEATHER = {
   sun: {
-    label: 'sun',
+    label: 'clear',
     top: '#2d62a8',
     low: '#b9d2e6',
     sun: '#fff1d8',
@@ -174,6 +174,23 @@ Object.assign(WEATHER, {
     dir: [-0.7, 0.42, 0.4],
   },
 });
+/** the same weather after dark: a little moonlight, and black between the trees */
+export const nightly = (t) => ({
+  ...t,
+  label: ['clear', 'golden hour'].includes(t.label) ? 'clear night' : t.label + ', night',
+  top: '#0b1228',
+  low: '#25324c',
+  sun: '#a9bfe8',
+  ground: '#15191f',
+  si: 1.15 * (1 - t.cloud * 0.6),
+  glow: 1.5,
+  expose: 1,
+  from: Math.min(t.from, 12),
+  reach: Math.min(t.reach, 260),
+  heat: Math.min(t.heat, 0.85),
+  shade: 0.8,
+  dir: [-0.5, 0.62, 0.42],
+});
 const NUM = [
     'snow',
     'ice',
@@ -191,8 +208,9 @@ const NUM = [
     'shade',
   ],
   COL = ['top', 'low', 'sun', 'ground'];
-const SKY = `varying vec3 v; uniform vec3 top, low, sun, ground, dir; uniform float glow, cloud, time, si, disc; uniform sampler2D noise;
+const SKY = `varying vec3 v; uniform vec3 top, low, sun, ground, dir; uniform float glow, cloud, time, si, disc, night; uniform sampler2D noise;
 void main(){ vec3 d = normalize(v); float h = d.y, s = max(0., dot(d, dir)); vec3 c = mix(low, top, pow(clamp(h * 1.15, 0., 1.), .48)) * glow; c += sun * (pow(s, 5.) * .05 + pow(s, 60.) * .22) * si * .16 * (1. - cloud * .75);
+  if (night > .5 && h > 0.) { vec3 g = d * 210., i = floor(g); float r = fract(sin(dot(i, vec3(12.99, 78.23, 37.72))) * 43758.5); c += vec3(.8, .88, 1.) * step(.9965, r) * smoothstep(.45, .1, length(fract(g) - .5)) * (.25 + 1.2 * fract(r * 971.)) * smoothstep(0., .25, h) * (1. - cloud); } // stars
   if (h > .015) { vec2 q = d.xz / (h + .16) * .055 + time * vec2(.0009, .0004); float n = texture2D(noise, q).b * .56 + texture2D(noise, q * 2.7 + .3 - time * .0004).b * .28 + texture2D(noise, q * 7.1).b * .16, cover = mix(.62, .22, cloud), k = smoothstep(cover, cover + .2, n);
     float deep = smoothstep(cover + .05, cover + .42, n), lit = texture2D(noise, q + dir.xz * .012).b * .6 + texture2D(noise, q * 2.7 + .3 + dir.xz * .02).b * .4; vec3 w = mix(low * 1.15 + sun * si * .1 * (1. - cloud * .8), low * mix(.62, .5, cloud), clamp(deep * .7 + (lit - cover) * .9, 0., 1.)) * glow; w += sun * pow(s, 9.) * si * .05 * (1. - deep) * (1. - cloud * .7); c = mix(c, w, k * smoothstep(.015, .2, h) * mix(.94, .8, cloud)); }
   c += sun * si * disc * smoothstep(.99945, .9997, s) * 9. * (1. - cloud); if (h < 0.) c = mix(low * glow, ground * (glow * .5 + si * max(dir.y, 0.) * .16), smoothstep(0., .12, -h)); gl_FragColor = vec4(c, 1.); }`;
@@ -233,6 +251,7 @@ export class Weather {
           cloud: v(0),
           time: AIR.time,
           si: v(1),
+          night: v(0),
           disc: v(disc),
           noise: v(textures().rock),
         },
@@ -313,9 +332,15 @@ export class Weather {
     this.changeIn = 50 + Math.random() * 25;
     this.set(kind, true);
   }
+  /** turn day into night or back, at once */
+  dark(on) {
+    if (!!this.night === on) return;
+    this.night = on;
+    this.set(this.kind, true);
+  }
   set(kind, snap) {
     this.kind = kind;
-    this.target = WEATHER[kind];
+    this.target = this.night ? nightly(WEATHER[kind]) : WEATHER[kind];
     if (snap) {
       this.wet = this.target.wet;
       this.step(0, 1);
@@ -383,6 +408,7 @@ export class Weather {
       u.glow.value = n.glow * flash;
       u.cloud.value = n.cloud;
       u.si.value = n.si;
+      u.night.value = this.night ? 1 : 0;
     }
     this.scene.environmentIntensity = flash * 1.1;
     const V = this.view;

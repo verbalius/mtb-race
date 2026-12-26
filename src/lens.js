@@ -8,8 +8,8 @@ const TRI = new THREE.BufferGeometry();
 TRI.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
 const NONE = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 NONE.needsUpdate = true; // black
-/** An action camera on the helmet, after the DJI Osmo Action 6: 155 degrees from corner to corner of its nearly square sensor, which leaves about 140 in a wide picture. Straight lines bow outwards the further they are from the middle. */
-export const ACTION = { across: 140 };
+/** An action camera on the helmet, after the DJI Osmo Action 6: 155 degrees from corner to corner of its nearly square sensor, which leaves about 144 in a wide picture. Straight lines bow outwards the further they are from the middle. */
+export const ACTION = { across: 144 };
 const pass = (fragmentShader, uniforms, extra = {}) =>
   new THREE.ShaderMaterial({
     vertexShader: 'varying vec2 u; void main(){ u = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -85,23 +85,26 @@ export class Lens {
     );
     this.flat = target({ type: THREE.UnsignedByteType });
     this.warp = pass(
-      `uniform sampler2D tMap; uniform vec2 px; uniform float half_, aspect;
+      `uniform sampler2D tMap; uniform vec2 px; uniform float half_, aspect, fast;
       vec2 from(vec2 q) { vec2 p = (q * 2. - 1.) * vec2(aspect, 1.) / length(vec2(aspect, 1.)); float r = max(length(p), 1e-5); return p / r * tan(2. * atan(r * tan(half_ * .5))) / tan(half_) * length(vec2(aspect, 1.)) / vec2(aspect, 1.) * .5 + .5; }
-      void main(){ vec2 q = from(u); vec3 c = texture2D(tMap, q).rgb, n = (texture2D(tMap, q + vec2(px.x, 0.)).rgb + texture2D(tMap, q - vec2(px.x, 0.)).rgb + texture2D(tMap, q + vec2(0., px.y)).rgb + texture2D(tMap, q - vec2(0., px.y)).rgb) * .25; float r = length(u - .5);
-        gl_FragColor = vec4(clamp(c + (c - n) * .45 * (1. - r), 0., 1.) * (1. - r * r * .3), 1.); }`, // the middle is stretched most, so it is sharpened most
+      void main(){ vec2 q = from(u), o = u - .5, d = from(u - o * .1) - q; vec3 c = texture2D(tMap, q).rgb, n = (texture2D(tMap, q + vec2(px.x, 0.)).rgb + texture2D(tMap, q - vec2(px.x, 0.)).rgb + texture2D(tMap, q + vec2(0., px.y)).rgb + texture2D(tMap, q - vec2(0., px.y)).rgb) * .25; float r = length(o), edge = smoothstep(.2, .7, r);
+        c = c + (c - n) * .45 * (1. - r);
+        if (edge > 0.) { float j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00583)))); vec3 s = vec3(0.); for (int i = 0; i < 6; i++) { vec2 k = q + d * ((float(i) + j) / 6. * .55 * fast * edge); s += vec3(texture2D(tMap, k - d * .055 * edge).r, texture2D(tMap, k).g, texture2D(tMap, k + d * .055 * edge).b); } c = mix(c, s / 6., smoothstep(0., .3, edge)); } // towards the rim the glass smears outwards, more the faster it goes, and splits the colours a little
+        c = clamp(c, 0., 1.); c = mix(c, c * c * (3. - 2. * c), .2); gl_FragColor = vec4(c * (1. - r * r * .55), 1.); }`, // the middle is stretched most, so it is sharpened most
       {
         tMap: v(this.flat.texture),
         px: v(new THREE.Vector2()),
         half_: v((ACTION.across * Math.PI) / 360),
         aspect: v(1),
+        fast: v(0),
       },
     );
     this.final = pass(
       `uniform sampler2D tMap, tAO, tGlow, tRay; ${DEPTH} uniform mat4 world; uniform vec3 haze, sunC, sunD; uniform vec4 air; uniform vec2 px; uniform float expose, bright, grain, plain, shutter, rush; uniform mat4 was; uniform vec4 keep[4];
       vec3 film(vec3 c) { c = mat3(.59719, .076, .0284, .35458, .90834, .13383, .04823, .01566, .83777) * c; vec3 a = c * (c + .0245786) - .000090537, b = c * (.983729 * c + .432951) + .238081; return clamp(mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602) * (a / b), 0., 1.); }
       void main(){ vec3 c = texture2D(tMap, u).rgb; float d = texture2D(tDepth, u).x;
-        if (shutter > 0.) { vec3 p = seen(u); vec4 W = world * vec4(p, 1.), q = was * W; vec2 m = (u - (q.xy / q.w * .5 + .5)) * shutter; float side = rush * smoothstep(.1, .4, abs(u.x - .5)); m *= 1. + 1.6 * side; float l = length(m), sharp = 1.; for (int i = 0; i < 4; i++) sharp *= smoothstep(keep[i].w, keep[i].w * 1.35, length(W.xyz - keep[i].xyz)); m *= sharp * min(1., (.03 + .07 * side) / max(l, 1e-5)); // the ground rushes past; the riders you are looking at stay sharp
-          if (q.w > 0. && dot(m, m) > px.x * px.x * 2.) { float n = 1., far = length(p) * .8, j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00583)))) - .5; for (int i = 0; i < 11; i++) { vec2 s = clamp(u + m * ((float(i) + j) / 10. - .5), px, 1. - px); if (length(seen(s)) < far) continue; c += texture2D(tMap, s).rgb; n += 1.; } c /= n; } }
+        if (shutter > 0.) { vec3 p = seen(u); vec4 W = world * vec4(p, 1.), q = was * W; vec2 m = (u - (q.xy / q.w * .5 + .5)) * shutter; float side = rush * smoothstep(.12, .46, length((u - .5) * vec2(1., .85))); m *= 1. + 1.2 * side; float l = length(m), sharp = 1.; for (int i = 0; i < 4; i++) sharp *= smoothstep(keep[i].w, keep[i].w * 1.35, length(W.xyz - keep[i].xyz)); m *= sharp * min(1., (.03 + .05 * side) / max(l, 1e-5)); // the ground rushes past; the riders you are looking at stay sharp
+          if (q.w > 0. && dot(m, m) > px.x * px.x * 2.) { float n = 1., far = length(p) * .8, j = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00583)))) - .5; float N = rush > 0. ? 15. : 10.; for (int i = 0; i < 16; i++) { if (float(i) > N) break; vec2 s = clamp(u + m * ((float(i) + j) / N - .5), px, 1. - px); if (length(seen(s)) < far) continue; c += texture2D(tMap, s).rgb; n += 1.; } c /= n; } }
         vec3 near = (texture2D(tMap, u + vec2(px.x, 0.)).rgb + texture2D(tMap, u - vec2(px.x, 0.)).rgb + texture2D(tMap, u + vec2(0., px.y)).rgb + texture2D(tMap, u - vec2(0., px.y)).rgb) * .25; c = max(c + (c - near) * .35 / (1. + dot(near, vec3(1.))), 0.); // a touch of sharpness
         if (d < 1.) { vec3 p = seen(u), dir = normalize(mat3(world) * p); float far = length(p), y = (world * vec4(p, 1.)).y;
           c *= mix(vec3(1.), pow(vec3(texture2D(tAO, u).x), vec3(1., 1.05, 1.1)), exp(-far * .012));
@@ -183,7 +186,7 @@ export class Lens {
     this._fit();
   }
   _fit() {
-    const k = Math.min(this.ratio, 1.4) * this.scale * (this.action && !this.lite ? 1.25 : 1), // the bent picture magnifies the middle
+    const k = Math.min(this.ratio, 1.4) * this.scale * (this.action && !this.lite ? 1.3 : 1), // the bent picture magnifies the middle
       W = Math.max(64, Math.round(this.w * k)),
       H = Math.max(64, Math.round(this.h * k));
     if (this.scene.width === W && this.scene.height === H) return;
@@ -311,7 +314,9 @@ export class Lens {
         moved = Math.hypot(e[12] - past.pos.x, e[13] - past.pos.y, e[14] - past.pos.z),
         ok = keep && !this.lite && moved < 60 * dt && now > past.t;
       F.shutter.value = ok ? 0.55 * Math.min(1.5, 0.0167 / dt) : 0;
-      F.rush.value = this.action ? 1 : 0;
+      const go = clamp(((this.going || 0) - 2) / 10, 0, 1); // how fast the rider goes: 0 at a walk, 1 from 43 km/h
+      F.rush.value = this.action ? 0.35 + go : 0;
+      this.warp.uniforms.fast.value = ok ? go : 0;
       F.was.value.copy(past.vp);
       past.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       past.pos.set(e[12], e[13], e[14]);

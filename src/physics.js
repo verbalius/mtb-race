@@ -15,6 +15,8 @@ export const GEARS = COGS.map((c) => (32 / c) * 2.3 * 1.15); // metres per crank
 /** The downhill bike carries six close-spaced gears on a bigger chainring: nothing for climbing, and less to rattle. */
 export const DH_GEARS = [26, 22, 19, 16, 13, 11].map((c) => (34 / c) * 2.3 * 1.15);
 export const gearsOf = (r) => (r.setup?.bike === 'dh' ? DH_GEARS : GEARS);
+/** the start of an enduro stage in automatic gears: which gear, and for how long at most (s) it is kept */
+export const LAUNCH = { gear: 9, keep: 5 };
 /** a gear to set off in */
 export const firstGear = (r) => (gearsOf(r).length > 6 ? 3 : 0);
 const DOWN = { slide: 0.5, land: 0.6, back: 1.4, legs: 1.5, trunk: 2.5, bog: 9, pad: 1.5 }; // downhill racers slide and land hard all day: how much less that shakes them than a cross-country rider, how much quicker they are settled again, how much harder (m/s) a landing or a trunk has to be to end in a fall (`pad`: that much more through a crash pad); and how hard (m/s²) the bog beside a boulder holds the wheels
@@ -91,6 +93,10 @@ function recover(r, dt, there = true) {
 /** seconds between the cut and the rider noticing */
 export const LEAK = { least: 1.2, more: 1 };
 export const LIMP = { grip: 0.55, drag: 0.085, rough: 1.5, calm: 4.5, wobble: 4.6 };
+/** An enduro is over sooner than the day in the hills it stands for: food and water go this many times faster */
+export const FUEL = 1.2;
+/** With an insert in the tyre there is something left to ride on: the same flat, but this much of the trouble. Then the rim is not on the ground, so speed only gets away above `calm` */
+export const INSERT = { grip: 0.8, drag: 0.5, rough: 1.2, calm: 7.5, wobble: 0.45, fast: 0.85 };
 export const mendTime = (r) => (r.flat === 'chain' ? 12 : 14); // seconds to fix it yourself at the side of the trail; a tech zone needs TIMES.service
 export const TIMES = { crash: 4.3, service: 6.5, drink: 1.1, eat: 1.7 };
 
@@ -136,7 +142,7 @@ const COM = 0.08; // how far the centre of mass sits ahead of the cranks
 const spots = (b) => ({ a: (b.front - COM) * GEO.scale, b: (b.rear + COM) * GEO.scale, high: 0.72 }); // high: height of rider and bike together, crouched, over the wheelbase
 export const FRAME = spots(BUILDS.race),
   FRAMES = { race: FRAME, enduro: spots(BUILDS.enduro), dh: spots(BUILDS.dh) },
-  RIDES = { four: 'enduro', down: 'dh' }; // RIDES: what everyone else rides in each kind of racing
+  RIDES = { four: 'enduro', enduro: 'enduro', down: 'dh' }; // RIDES: what everyone else rides in each kind of racing
 // The rider is not bolted on. Arms and legs are a second, longer suspension: over a rock or a root the bike comes up underneath while the body stays level, for as long as there is reach left.
 // `reach`: how far the bike can come up towards the rider (m). `carry`: the push (in g) that gets through to the body meanwhile, braced and unbraced. `kept`: how much of the wheel's upward speed is passed on once arms and legs are fully bent.
 export const LIMBS = { reach: 0.24, carry: [1.55, 2.6], kept: [0.3, 0.65], lasts: 0.07 };
@@ -195,6 +201,8 @@ function tipping(o, dt) {
   o.tip = (o.tip || 0) + ((Math.sign(o.lop) || 1) * off - (o.tip || 0)) * Math.min(1, 14 * dt);
 }
 /** Keeping a bike upright. Tipping over, the rider steers to the side they are falling to, which brings the wheels back under them: `turn` how much for how far over, `most` the limit, `save` the balance a second that wins back, `home` how firmly they then return to the line they were on. `lap`, `back`: how much less a knock costs a cross-country rider and how much quicker they settle. Below `slow` (m/s) with the pedals still, they hold the brakes (`drag`, m/s²) and balance on the spot, which takes `stand` a second and more the longer it goes on. Grinding to a halt on a climb steeper than `climb` for `wait` seconds takes `drain`. Only with `foot` balance left does a foot go down, and it stays for `rest` seconds at least, until the wheels are rolling at `roll` m/s again. On a climb steeper than `cliff` there is nothing to stand on: they fall. */
+/** enduro has climbs and tight woods: riders keep their balance there as they do in cross-country */
+const steep = (t) => !!t.course.kind && t.course.kind !== 'enduro';
 export const UPRIGHT = {
   turn: 0.55,
   most: 0.3,
@@ -270,6 +278,8 @@ const settle = (o) => {
 /** a damper cannot push harder than this (m/s2) */
 const DAMP = 26;
 const PLAIN = LINKS.full;
+/** how quickly the arrow keys turn the bars (1/s): pressed, let go, and changing from one side to the other */
+export const KEYS = { on: 11, back: 15, across: 15 };
 /** counter-steering: turn taken off for each m/s the rear tyre slides out */
 const CATCH = 1.3;
 /** seconds over which the rider feels how much the tyres hold */
@@ -464,6 +474,7 @@ export class Rider {
       airT: 0,
       air: false,
       steer: 0,
+      keyed: { at: 0, v: 0 },
       gear: 4,
       cadence: 0,
       crank: Math.PI / 2, // pedals level
@@ -554,6 +565,11 @@ export class Rider {
     return this.bottles.reduce((a, b) => a + b, 0);
   }
 
+  /** Automatic gears at the start of an enduro stage: a big gear for the way down (LAUNCH.gear, counted from 1), kept until the legs are turning, so that the first pedal strokes are not lost to shifting */
+  launch() {
+    this.gear = Math.min(LAUNCH.gear, gearsOf(this).length) - 1;
+    this.launching = LAUNCH.keep;
+  }
   /** Automatic gears: keeps the legs near a comfortable cadence and never strains the chain. A press of A or Z takes over for a few seconds. */
   autoShift(dt, pushing) {
     this.autoWait = (this.autoWait ?? 0) - dt;
@@ -562,6 +578,10 @@ export class Rider {
       cad = (g) => (this.v / G[g]) * 60,
       g = this.gear,
       top = this.sprinting ? 106 : 95;
+    if (this.launching > 0) {
+      this.launching = cad(g) > 73 ? 0 : this.launching - dt;
+      return;
+    }
     const n = cad(g) > top && g < G.length - 1 && cad(g + 1) > 72 ? 1 : cad(g) < 73 && g > 0 ? -1 : 0;
     if (n) {
       this.gear += n;
@@ -579,7 +599,7 @@ export class Rider {
       Math.min(T.samp(T.vlim, this.s + this.v * 0.2), T.samp(T.vlim, this.s + this.v * 0.5)) *
       (1 - 0.2 * slippery(env)) *
       (1 - 0.12 * (this.high || 0)) *
-      (this.limp ? 0.7 : 1) *
+      (this.limp ? (this.padded ? INSERT.fast : 0.7) : 1) *
       (this.help < 1 ? 1.12 : EASE.pace) *
       (this.surgeT > 0 ? 1.25 : 1);
     if (
@@ -715,7 +735,7 @@ export class Rider {
     if (this.state !== 'ride' || this.limp) return;
     this.leak = null;
     this.flat = wheel;
-    if (this.t.course.kind === 'down') {
+    if (this.t.course.kind === 'down' || this.setup.foam?.[wheel]) {
       this.limp = wheel;
       this.limpT = this.time;
       this.mend = this.still = 0;
@@ -724,7 +744,7 @@ export class Rider {
       this.unsettle(30);
       this.emit('puncture', { wheel, on: true });
       return;
-    } // no tech zones on a downhill: ride the rim, or stop and plug it
+    } // no tech zones on a downhill: ride the rim, or stop and plug it. With an insert you can do that anywhere
     this.state = 'run';
     this.stateT = 0;
     this.mend = this.still = 0;
@@ -732,10 +752,18 @@ export class Rider {
     this.action = null;
     this.emit('puncture', { wheel });
   }
+  /** is there an insert in the tyre that is flat? */
+  get padded() {
+    return !!this.setup.foam?.[this.limp || this.leak?.wheel];
+  }
   /** how harsh rough ground feels right now: some rear ends stiffen under braking, others when pedalling */
   get rough() {
     const S = this.setup;
-    return S.rough * (this.limp ? LIMP.rough : 1) * (this.braking ? S.brake : this.pedalling ? S.pedal : 1);
+    return (
+      S.rough *
+      (this.limp ? (this.padded ? INSERT.rough : LIMP.rough) : 1) *
+      (this.braking ? S.brake : this.pedalling ? S.pedal : 1)
+    );
   }
   /** One key squeezes both brakes in a safe balance. With separate levers each comes on progressively, so a dab is gentle and a long squeeze is all it has. */
   _levers(dt, inp, contact) {
@@ -917,7 +945,7 @@ export class Rider {
       n *
       (this.action ? 1.7 : 1) *
       this.setup.nerve *
-      (this.t.course.kind || this.hook ? 1 : UPRIGHT.lap) *
+      (steep(this.t) || this.hook ? 1 : UPRIGHT.lap) *
       (this.dab ? 0.3 : 1);
     this.balance -= by;
     tipped(this, by, side || leaning(this));
@@ -929,6 +957,11 @@ export class Rider {
       hold = () => {
         if (climb > -0.1) this.v = Math.max(0, this.v - UPRIGHT.drag * dt);
       };
+    if (inp.rest === 'foot' && !this.dab && contact && !this.hook && this.v < UPRIGHT.roll) {
+      this.dab = Math.sign(this.lop || 1);
+      this.dabT = 0;
+    } // told to wait: a foot down straight away
+    if (inp.rest === 'stand' && this.dabT > UPRIGHT.rest) this.dab = 0; // both feet up, ready to go
     if (this.dab) {
       this.dabT += dt;
       this.balance = Math.min(100, this.balance + 90 * dt);
@@ -953,7 +986,12 @@ export class Rider {
     let by = 0;
     if (this.poise) {
       hold();
-      by = UPRIGHT.stand * (0.6 + this.poise * 0.5) * dt;
+      by =
+        inp.rest === 'stand'
+          ? this.balance > 70
+            ? UPRIGHT.stand * 0.3 * dt
+            : 0
+          : UPRIGHT.stand * (0.6 + this.poise * 0.5) * dt;
     } else if (this.stalled) {
       if (this.stallT - dt <= UPRIGHT.wait) this.emit('msg', { text: 'stalling: shift to an easier gear' });
       by = UPRIGHT.drain * (1.3 - this.v / UPRIGHT.slow) * dt;
@@ -983,6 +1021,15 @@ export class Rider {
     if (this.gear <= firstGear(this)) F *= 1 + DRIVE.heave * slow; // standing on the pedals to get moving
     return F * this.press * (1 - lump * Math.cos(this.crank * 2)); // two pushes per turn, two dead spots
   }
+  /** An arrow key is only up or down. The hands behind it are not: they ease the bars over, further the longer the key is held, and ease them back. A short tap is a small correction. */
+  _keys(want, dt) {
+    const q = this.keyed,
+      quick = !want ? KEYS.back : want * q.at < -0.05 ? KEYS.across : KEYS.on;
+    q.v += ((want - q.at) * quick * quick - 2 * quick * q.v) * dt;
+    q.at = clamp(q.at + q.v * dt, -1, 1);
+    if (!want && Math.abs(q.at) < 0.002 && Math.abs(q.v) < 0.02) q.at = q.v = 0;
+    return q.at;
+  }
   /** The balancing act, which nobody has to think about: steer into the fall, then back to the line they were riding. Returns how far the bars are turned for it. Steering the other way yourself undoes it. */
   _upright(dt, asked, contact) {
     const tip = this.tip || 0,
@@ -1000,7 +1047,7 @@ export class Rider {
         this.line == null || Math.abs(tip) > 0.3 ? 0 : clamp(angDiff(this.line, this.yaw) * UPRIGHT.home, -0.25, 0.25);
     return ((into + home) * k) / (1 + this.v / 9);
   }
-  /** Whoever leaves a downhill course has to come back onto it where they left it. Cut in further down, and they are sent back there. */
+  /** Whoever leaves a downhill course has to come back onto it where they left it. Cut in further down, and they are sent back there. In an enduro you may cut a corner if you can ride it. */
   _bounds(over) {
     const T = this.t;
     if (T.course.kind !== 'down' || this.finished || this.s < 12 || this.s > T.run - 4) return;
@@ -1095,7 +1142,7 @@ export class Rider {
   }
 
   step(dt, inp, env) {
-    if (!this.finished && !this.evac && !this.inGate) this.time += dt; // inGate: still in the start gate, the clock is not running yet
+    if (!this.finished && !this.evac && !this.inGate && this.t.timed(this.dist)) this.time += dt; // inGate: still in the start gate, the clock is not running yet. Nor does it between the stages of an enduro
     this.stateT += dt;
     this.grace -= dt;
     this.hopT = Math.max(0, (this.hopT || 0) - dt);
@@ -1143,13 +1190,15 @@ export class Rider {
                     ? 0.92
                     : 0.4;
     this.stamina += LEGS.back * smart * (this.hr >= HEART.red ? 0.5 : 1) * this.t.air * (1 - 0.8 * this.parched) * dt;
+    const far = this.t.course.kind === 'enduro' ? FUEL : 1; // a long day in the hills
     if (!this.light)
       this.water -=
+        far *
         (hard ? 0.27 + (this.sprinting ? 0.3 : 0) + clamp((this.hr - 140) / 50, 0, 1) * 0.12 : 0.1) *
         env.heat *
         env.heat *
         dt;
-    if (hard) this.energy -= (LEGS.burn * legs + (this.sprinting ? LEGS.dig : 0)) * env.heat * dt;
+    if (hard) this.energy -= far * (LEGS.burn * legs + (this.sprinting ? LEGS.dig : 0)) * env.heat * dt;
     if (this.eatLeft > 0) {
       const e = Math.min(this.eatLeft, 5 * dt);
       this.eatLeft -= e;
@@ -1388,8 +1437,8 @@ export class Rider {
       limpR = this.limp === 'rear',
       sagF = this.sag('front'),
       sagR = this.sag('rear'),
-      muF = mu * gripOf(S.lead, slippery(env), mud) * lerp(1, LIMP.grip, sagF),
-      muR = mu * gripOf(S.drive, slippery(env), mud) * lerp(1, LIMP.grip, sagR);
+      muF = mu * gripOf(S.lead, slippery(env), mud) * lerp(1, S.foam?.front ? INSERT.grip : LIMP.grip, sagF),
+      muR = mu * gripOf(S.drive, slippery(env), mud) * lerp(1, S.foam?.rear ? INSERT.grip : LIMP.grip, sagR);
     // the most each tyre can push, as acceleration of the whole bike
     let capF = muF * onF * Math.pow(Math.max(front.n, 0), RUBBER.load),
       capR = muR * onR * Math.pow(Math.max(rear.n, 0), RUBBER.load);
@@ -1427,11 +1476,14 @@ export class Rider {
         this.pedalling = this.sprinting = false;
         return;
       }
-      const wild = Math.max(0, this.v - LIMP.calm);
+      const soft = this.padded ? INSERT.wobble : 1,
+        wild = Math.max(0, this.v - (this.padded ? INSERT.calm : LIMP.calm));
       if (contact) {
         this.why = 'flat tyre slid away';
-        this.unsettle(((wild * LIMP.wobble + Math.abs(this.steer) * this.v * (limpF ? 3 : 2)) * dt) / this.setup.nerve);
-        if (limpR) this.vl += noise(this.time * 1.7, 53) * (0.8 + wild * 0.5) * dt;
+        this.unsettle(
+          ((wild * LIMP.wobble + Math.abs(this.steer) * this.v * (limpF ? 3 : 2)) * soft * dt) / this.setup.nerve,
+        );
+        if (limpR) this.vl += noise(this.time * 1.7, 53) * (0.8 + wild * 0.5) * soft * dt;
       }
     }
 
@@ -1499,7 +1551,7 @@ export class Rider {
             ROLL.mud * mud +
             ROLL.wet * env.wet +
             FROST.drag * (env.snow || 0) +
-            LIMP.drag * Math.max(sagF, sagR),
+            LIMP.drag * (this.padded ? INSERT.drag : 1) * Math.max(sagF, sagR),
         press = front.N * onF + rear.N * onR,
         q = smooth((this.v - 1.5) / 1.5),
         lie = (e) => clamp(e.gv / Math.max(this.v, 1.5), -0.7, 0.7);
@@ -1583,7 +1635,7 @@ export class Rider {
     const want = (inp.left ? 1 : 0) - (inp.right ? 1 : 0),
       dizzy = this.parched;
     str = clamp(
-      (inp.steer ?? want) * (1 - 0.3 * dizzy) * (1 - 0.45 * this.loose) +
+      (inp.steer ?? this._keys(want, dt)) * (1 - 0.3 * dizzy) * (1 - 0.45 * this.loose) +
         noise(this.time * 3.1, 31) * 0.5 * Math.max(0, this.loose - 0.3) +
         noise(this.time * 1.1, 77) * 0.5 * dizzy * clamp(this.v / 3, 0, 1) +
         noise(this.time * 1.9, 41) * (sagF * 0.34 + sagR * 0.16) * clamp(this.v / 5, 0, 1),
@@ -1913,7 +1965,7 @@ export class Rider {
       this.balance +
         (this.hook || this.air || this.stalled || this.poise
           ? 0
-          : 19 * S.steady * (this.light ? DOWN.back : T.course.kind ? 1 : UPRIGHT.back)) *
+          : 19 * S.steady * (this.light ? DOWN.back : steep(T) ? 1 : UPRIGHT.back)) *
           dt,
     );
     if (this.balance <= 0) {
@@ -2254,7 +2306,7 @@ export class Rider {
       this.line = null;
       this.grace = 1.6;
       this.vl = 0;
-      this.steer = this.w = this.slipF = this.tilt = 0;
+      this.steer = this.w = this.slipF = this.tilt = this.keyed.at = this.keyed.v = 0;
       this.sliding = '';
       this.body = null;
       this.loose = 0;
@@ -2722,16 +2774,24 @@ function wetPlan(r, wet) {
   }
   return most;
 }
-/** Eats and drinks when it helps and the riding allows: before running low, on a calm piece of trail, and never so early that some is wasted. Really dry or empty, it doesn't wait for a slow moment. */
+/** Is this a place to eat and drink? In an enduro on the way to a stage, never on one; elsewhere uphill, or on the flat if it really has to be. Never downhill. */
+export function fuelling(r, urgent = false) {
+  const T = r.t;
+  if (T.stages.length) return r.s < T.run && T.stages.every(([a, b]) => r.s < a - 9 || r.s > b);
+  return (T.samp(T.py, r.s + 4) - T.samp(T.py, r.s - 3)) / 7 > (urgent ? -0.015 : 0.02);
+}
+/** Eats and drinks when it helps and the riding allows: before running low, on a climb or between two stages, on a calm piece of trail, and never so early that some is wasted. Really dry or empty, it doesn't wait for a slow moment. */
 export function nibble(r) {
   if (r.light || r.action || r.state !== 'ride' || r.air || r.finished) return;
   const T = r.t,
-    thirsty = r.water < 62 && r.sips,
-    hungry = r.energy < 68 && r.snacks && !(r.eatLeft > 0);
+    top = T.stages.length ? 12 : 0, // the next chance is a whole stage away
+    thirsty = r.water < 62 + top && r.sips,
+    hungry = r.energy < 68 + top && r.snacks && !(r.eatLeft > 0);
   if (!thirsty && !hungry) return;
   const urgent = (thirsty && r.water < 32) || (hungry && r.energy < 35),
     busy = r.braking || r.sprinting || Math.abs(r.w || 0) > 0.35 || r.v > 9;
   if (
+    !fuelling(r, urgent) ||
     ['rocks', 'roots', 'drop', 'steps', 'jump', 'double', 'chute'].some((k) => T.inFeature(k, r.s)) ||
     (busy && !urgent)
   )
@@ -2787,7 +2847,14 @@ export function autopilot(r, env, pace = 1) {
   }
   const thirsty = r.water < 62 && r.sips,
     hungry = r.energy < 60 && r.snacks;
-  if ((thirsty || hungry) && r.v < 9 && Math.abs(e) < 0.1 && !T.inFeature('rocks', r.s) && !T.inFeature('roots', r.s))
+  if (
+    (thirsty || hungry) &&
+    (!T.stages.length || fuelling(r)) &&
+    r.v < 9 &&
+    Math.abs(e) < 0.1 &&
+    !T.inFeature('rocks', r.s) &&
+    !T.inFeature('roots', r.s)
+  )
     thirsty ? r.drink() : r.eat();
   // on slippery ground turning the bars further only makes the front tyre plough: ask for what it can hold
   const most = r.v > 4 && r.feltF ? clamp((1.02 * r.feltF * (r.frame.a + r.frame.b)) / r.frame.b / 9.3, 0.45, 1) : 1;
@@ -2802,6 +2869,13 @@ export function autopilot(r, env, pace = 1) {
 /** A computer rider: follows the course by distance, using the same forces as the player. */
 // Arms out at the line: only for the winner, and only with this many seconds in hand over whoever is behind, or nobody there at all. They look over a shoulder first. Second and third react once they are over it.
 export const JOY = { gap: 2, before: 14, hold: { look: 1, win: 5.5, angry: 2.8, yes: 1.9 }, yes: 0.6 };
+/** where a rider looks: along the trail and into the next corner, not straight over the front wheel. How far the head is turned from the way the bike points (radians, + to the left); further ahead the faster they go */
+export const LOOK = { least: 5, far: 17, most: 0.95 };
+export function cornering(r) {
+  if (r.state !== 'ride' || !r.t?.at) return 0;
+  const p = r.t.at(r.s + clamp(3.5 + r.v * 0.95, LOOK.least, LOOK.far), (r.d || 0) * 0.4);
+  return clamp(angDiff(Math.atan2(p.x - r.x, p.z - r.z), r.yaw), -LOOK.most, LOOK.most) * clamp(r.v / 2.5, 0, 1);
+}
 /** The look back over the shoulder as the rider sees it: how far round the head is (radians, + to the left). Round quickly, a moment to see who is there, and forward again */
 export const backward = (r) =>
   r.joy > 0 && r.mood === 'look' && r.state === 'ride'
@@ -2862,6 +2936,9 @@ export function celebrate(r, field, laps, dt) {
   return mood;
 }
 
+/** how close to the limit of a corner a rival rides. A 4-cross race is over in under a minute and hardly pedalled, so there it is what tells a good rider from a slow one */
+export const nerve = (T, skill) =>
+  T.course.kind === 'four' ? 1 + (skill - 1) * (skill < 1 ? 0.6 : 0.25) : 0.9 + skill * 0.1;
 /** How far (m) a computer rider strays from the clean line in rocks and roots: even at their best, and more when tired, attacking, on wet ground or simply not that good. What they then ride into is up to the trail. */
 export const STRAY = { best: 0.06, tired: 0.22, dig: 0.1, wet: 0.05, skill: 0.35 };
 /** They know these trails: how much of a rock's or wet root's worst they fail to soak up, and how often a sharp edge still finds the tyre */
@@ -2914,7 +2991,7 @@ export class Rival {
             CRAFT.root *
             lerp(0.4, 1.8, smooth((BARK.wet - Math.cos(r.ang)) / (BARK.wet - BARK.full))); // they ride straight on: a root lying across is easy, one at an angle is not
     if (!shock) return;
-    this.balance -= shock * (this.tired ? 1.5 : 1) * (this.t.course.kind ? 1 : UPRIGHT.lap);
+    this.balance -= shock * (this.tired ? 1.5 : 1) * (steep(this.t) ? 1 : UPRIGHT.lap);
     this.twitch = Math.max(this.twitch || 0, clamp(shock / 30, 0, 1));
     if (this.balance <= 0) {
       this.state = 'crash';
@@ -3218,7 +3295,7 @@ export class Rival {
       }
     } else this.hook = null;
     tipping(this, dt);
-    this.balance = Math.min(100, this.balance + (this.hook ? 0 : 9 * (T.course.kind ? 1 : UPRIGHT.back)) * dt);
+    this.balance = Math.min(100, this.balance + (this.hook ? 0 : 9 * (steep(T) ? 1 : UPRIGHT.back)) * dt);
     this.stateT += dt;
     this.bump *= 1 - 9 * dt;
     if (this.state === 'crash') {
@@ -3231,11 +3308,12 @@ export class Rival {
     else {
       this._tactics(dt, others, laps, time);
       const slope = (T.surf(this.s + 0.6, this.d) - T.surf(this.s - 0.6, this.d)) / 1.2,
-        lim =
+        sane =
           T.samp(T.vlim, this.s + this.v * 0.3) *
           (1 - 0.2 * slippery(env)) *
-          (0.9 + this.skill * 0.1) *
-          (this.sprinting ? 1.05 : 1);
+          nerve(T, this.skill) *
+          (this.sprinting ? 1.05 : 1),
+        lim = Math.min(this.limit ?? 99, sane);
       const push = this.v < lim && !this.air;
       this.pedalling = push && slope > -0.12 && !(this.wary > 0);
       const P =
@@ -3279,7 +3357,7 @@ export class Rival {
       !this.air &&
       !this.pedalling &&
       this.v > 2 &&
-      this.v > T.samp(T.vlim, this.s + this.v * 0.3) * (0.9 + this.skill * 0.1);
+      this.v > T.samp(T.vlim, this.s + this.v * 0.3) * nerve(T, this.skill);
     this.cadence = this.pedalling ? (this.sprinting ? 115 : this.tired ? 67 : 88) : 0;
     this.surface = T.samp(T.rockM, this.s) > 0.5 ? 'rock' : T.samp(T.mudM, this.s) * env.wet > 0.5 ? 'mud' : 'trail';
     this._pass(others, dt);
@@ -3306,8 +3384,10 @@ export class Rival {
           STRAY.wet * slippery(env) +
           STRAY.skill * Math.max(0, 1.05 - this.skill));
     if (this.broken) want = (this.d < 0 ? -1 : 1) * (W - 0.45); // out of the way
+    const verge = this.give ? 0.35 : -0.15; // someone has shouted: over onto the very edge
+    if (this.give) want = this.give * (W + verge);
     const free = want;
-    want = this._room(want, others);
+    if (!this.give) want = this._room(want, others);
     const lim = want === free ? 1.4 : 0.6; // making room is unhurried: whoever is leaned on still feels it
     const aim = (this.aim = clamp((want - this.d) * 1.6, -lim, lim) * Math.min(1, this.v / 3));
     this.dv = (this.dv || 0) + clamp((aim - (this.dv || 0)) * 8, -6, 6) * dt;
@@ -3317,8 +3397,9 @@ export class Rival {
       this.knock = (this.knock || 0) - k;
     } // a bike can't change direction in an instant, not even when knocked
     this.d += this.dv * dt;
-    if (Math.abs(this.d) > W - 0.15) {
-      this.d = clamp(this.d, -W + 0.15, W - 0.15);
+    const out = Math.max(W + verge, Math.min(W + 0.35, Math.abs(this.d) - dt)); // and back in without a jump
+    if (Math.abs(this.d) > out) {
+      this.d = clamp(this.d, -out, out);
       this.dv = 0;
     }
     const dd = this.dv;
